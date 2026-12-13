@@ -41,9 +41,7 @@ export const Route = createFileRoute("/_app/settings")({ component: Settings });
 function Settings() {
   return (
     <>
-      <Toolbar>
-        <h1 className="truncate px-1.5 font-semibold">Settings</h1>
-      </Toolbar>
+      <Toolbar title="Settings" />
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 md:p-6">
         <AgentAccess />
         <AgentChanges />

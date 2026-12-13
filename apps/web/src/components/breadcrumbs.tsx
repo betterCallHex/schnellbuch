@@ -1,18 +1,17 @@
 import { useDroppable } from "@dnd-kit/react";
 import { Link } from "@tanstack/react-router";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, LibraryIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { FolderGlyph } from "@/components/folder-glyph";
 import { type DropTarget, dropTargetId } from "@/lib/drag";
 import type { FolderEntry } from "@/lib/library";
 
 export function Breadcrumbs({ trail }: { trail: FolderEntry[] }) {
-  const current = trail.at(-1);
   return (
-    <nav aria-label="Folder path">
-      <ol className="flex min-w-0 items-center gap-0.5 text-sm">
+    <nav aria-label="Folder path" className="overflow-x-auto px-2 py-0.5">
+      <ol className="flex min-w-0 items-center gap-0.5 text-xs">
         <Crumb
-          current={current === undefined}
+          icon={<LibraryIcon className="text-selection size-3.5 shrink-0" />}
           label="Bookmarks"
           target={{ folderId: null }}
         />
@@ -20,18 +19,15 @@ export function Breadcrumbs({ trail }: { trail: FolderEntry[] }) {
           <li className="flex min-w-0 items-center gap-0.5" key={folder._id}>
             <ChevronRightIcon
               aria-hidden
-              className="text-muted-foreground size-3.5 shrink-0"
+              className="text-muted-foreground size-3 shrink-0"
             />
             <Crumb
-              current={folder === current}
               icon={
-                folder.color || folder.mark ? (
-                  <FolderGlyph
-                    className="h-3.5 w-4.5 shrink-0"
-                    color={folder.color}
-                    mark={folder.mark}
-                  />
-                ) : null
+                <FolderGlyph
+                  className="h-3 w-4 shrink-0"
+                  color={folder.color}
+                  mark={folder.mark}
+                />
               }
               label={folder.name}
               target={{ folderId: folder._id }}
@@ -47,12 +43,10 @@ function Crumb({
   label,
   icon,
   target,
-  current,
 }: {
   label: string;
-  icon?: ReactNode;
+  icon: ReactNode;
   target: DropTarget;
-  current: boolean;
 }) {
   const { ref, isDropTarget } = useDroppable({
     id: `crumb-${dropTargetId(target)}`,
@@ -60,8 +54,8 @@ function Crumb({
   });
   return (
     <Link
-      aria-current={current ? "page" : undefined}
-      className="text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:text-foreground data-[over=true]:bg-selection flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 aria-[current=page]:text-base aria-[current=page]:font-semibold data-[over=true]:text-white"
+      activeOptions={{ explicitUndefined: true }}
+      className="text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:text-foreground data-[over=true]:bg-selection flex min-w-0 items-center gap-1 rounded px-1 py-0.5 data-[over=true]:text-white"
       data-over={isDropTarget}
       ref={ref}
       search={{ folder: target.folderId ?? undefined }}

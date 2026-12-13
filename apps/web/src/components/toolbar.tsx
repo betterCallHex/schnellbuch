@@ -1,4 +1,5 @@
 import type { Id } from "@schnellbuch/backend/data-model";
+import { detectPlatform } from "@tanstack/react-hotkeys";
 import {
   useCanGoBack,
   useNavigate,
@@ -19,7 +20,7 @@ import {
   SettingsIcon,
   UploadIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { useOpenDialog } from "@/components/app-dialogs";
 import { EditMenu } from "@/components/edit-menu";
@@ -42,59 +43,67 @@ import { queuedEditCount } from "@/lib/offline-queue-store";
 import { useExportLibrary } from "@/lib/use-export";
 
 export function Toolbar({
-  children,
+  title,
   view = false,
 }: {
-  children: ReactNode;
+  title: string;
   // Whether the page shows a folder, so icons or list and the sort apply.
   view?: boolean;
 }) {
   const router = useRouter();
   const canGoBack = useCanGoBack();
   return (
-    <header className="bg-background/85 sticky top-0 z-20 flex items-center gap-2 border-b px-3 py-2 backdrop-blur-md md:gap-3 md:px-4">
-      <div className="bg-muted/40 flex shrink-0 items-center rounded-full border p-0.5">
-        <Button
-          aria-label="Back"
-          className="rounded-full"
-          disabled={!canGoBack}
-          onClick={() => router.history.back()}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <ChevronLeftIcon />
-        </Button>
-        <Button
-          aria-label="Forward"
-          className="rounded-full"
-          onClick={() => router.history.forward()}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <ChevronRightIcon />
-        </Button>
-      </div>
-      <div className="min-w-0 flex-1">{children}</div>
+    <header
+      className="bg-background/80 sticky top-0 z-20 flex h-13 items-center gap-1 border-b px-2 backdrop-blur-xl md:px-3"
+      data-sticky="top"
+    >
+      <Button
+        aria-label="Back"
+        disabled={!canGoBack}
+        onClick={() => router.history.back()}
+        size="icon"
+        variant="ghost"
+      >
+        <ChevronLeftIcon className="size-5" />
+      </Button>
+      <Button
+        aria-label="Forward"
+        onClick={() => router.history.forward()}
+        size="icon"
+        variant="ghost"
+      >
+        <ChevronRightIcon className="size-5" />
+      </Button>
+      <h1 className="min-w-0 flex-1 truncate px-1.5 text-[0.9375rem] font-semibold">
+        {title}
+      </h1>
       {view ? <ViewMenu /> : null}
       <EditMenu />
       <NewMenu />
-      <Button
-        aria-label="Search"
-        className="rounded-full"
-        onClick={openPalette}
-        size="icon"
-        variant="outline"
-      >
-        <SearchIcon />
-      </Button>
       <MoreMenu view={view} />
+      <SearchField />
     </header>
   );
 }
 
+function SearchField() {
+  return (
+    <Button
+      aria-label="Search"
+      className="text-muted-foreground bg-muted/60 hover:bg-muted ml-1 justify-start gap-1.5 rounded-lg px-2 font-normal sm:w-44"
+      onClick={openPalette}
+      variant="ghost"
+    >
+      <SearchIcon />
+      <span className="hidden sm:inline">Search</span>
+    </Button>
+  );
+}
+
 function openPalette() {
+  const mac = detectPlatform() === "mac";
   window.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "k", metaKey: true })
+    new KeyboardEvent("keydown", { key: "k", metaKey: mac, ctrlKey: !mac })
   );
 }
 
@@ -106,12 +115,7 @@ function NewMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button
-            aria-label="New"
-            className="rounded-full"
-            size="icon"
-            variant="outline"
-          />
+          <Button aria-label="New" size="icon" title="New" variant="ghost" />
         }
       >
         <PlusIcon />
@@ -173,12 +177,7 @@ function MoreMenu({ view }: { view: boolean }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button
-            aria-label="More"
-            className="rounded-full"
-            size="icon"
-            variant="outline"
-          />
+          <Button aria-label="More" size="icon" title="More" variant="ghost" />
         }
       >
         <EllipsisIcon />

@@ -6,7 +6,13 @@ import {
   useWindowVirtualizer,
 } from "@tanstack/react-virtual";
 import { cn } from "cn";
-import { CloudUploadIcon, TagIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloudUploadIcon,
+  TagIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import {
   type MouseEvent,
   type PointerEvent,
@@ -26,6 +32,7 @@ import {
 } from "@/components/item-menu";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useHeldClip } from "@/lib/clipboard";
+import { disclose } from "@/lib/disclosure";
 import { type DragItem, dragItemId, dropTargetId } from "@/lib/drag";
 import {
   GRID_ARROW_KEYS,
@@ -49,8 +56,8 @@ import {
 } from "@/lib/marquee";
 import { itemId, type LibraryItem, showSelection } from "@/lib/selection";
 import { putOnClipboard, SHORTCUTS } from "@/lib/shortcuts";
-import type { Layout } from "@/lib/view-prefs";
-import { displayHost } from "@/lib/views";
+import { type Layout, setViewPrefs, useViewPrefs } from "@/lib/view-prefs";
+import { displayHost, type SortOrder } from "@/lib/views";
 
 export type GridItem =
   | { kind: "folder"; folder: FolderEntry; itemCount: number }
@@ -59,7 +66,8 @@ export type GridItem =
 const TILE_MIN_WIDTH_PX = 112;
 const TILE_GAP_PX = 8;
 const GRID_ROW_GAP_PX = 20;
-const ESTIMATED_ROW_PX = { grid: 136, list: 44 };
+const ESTIMATED_ROW_PX = { grid: 136, list: 28 };
+const INDENT_PX = 16;
 const OVERSCAN_ROWS = 4;
 const SAVED_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
@@ -79,12 +87,15 @@ interface MarqueeDrag {
 }
 
 export function FinderGrid({
-  items,
+  items: topItems,
+  itemsIn,
   label,
   layout,
   revealKey,
 }: {
   items: GridItem[];
+  // What an open folder shows beneath it in List.
+  itemsIn: (folder: FolderEntry) => GridItem[];
   label: string;
   layout: Layout;
   // A tile to select and scroll to when the folder opens.
@@ -96,8 +107,10 @@ export function FinderGrid({
       ? { keys: [revealKey], anchor: revealKey, lead: revealKey }
       : { keys: [] }
   );
+  const [openFolders, setOpenFolders] = useState<string[]>([]);
   const [columns, setColumns] = useState(1);
   const [scrollMargin, setScrollMargin] = useState(0);
+  const [chrome, setChrome] = useState({ top: 0, bottom: 0 });
   const [marquee, setMarquee] = useState<Box>();
   const gridRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -109,6 +122,15 @@ export function FinderGrid({
   const edits = useLibraryEdits();
   const clip = useHeldClip();
   const { pendingIds } = useLibrary();
+  const rows =
+    layout === "list"
+      ? disclose(topItems, (item) =>
+          item.kind === "folder" && openFolders.includes(item.folder._id)
+            ? itemsIn(item.folder)
+            : undefined
+        )
+      : topItems.map((item) => ({ item, depth: 0 }));
+  const items = rows.map((row) => row.item);
   const keys = items.map(gridItemKey);
   const selectedKeys = new Set(
     selection.keys.filter((key) => keys.includes(key))
@@ -132,26 +154,31 @@ export function FinderGrid({
     estimateSize: () => ESTIMATED_ROW_PX[layout],
     overscan: OVERSCAN_ROWS,
     scrollMargin,
+    scrollPaddingStart: chrome.top,
+    scrollPaddingEnd: chrome.bottom,
     // The lead tile's row stays rendered even when scrolled away, so the
     // focused tile never leaves the page and keys keep reaching the grid.
     rangeExtractor: (range) => {
-      const rows = defaultRangeExtractor(range);
+      const shown = defaultRangeExtractor(range);
       const leadRow =
         leadIndex === -1 ? undefined : Math.floor(leadIndex / perRow);
-      return leadRow === undefined || rows.includes(leadRow)
-        ? rows
-        : [...rows, leadRow].toSorted((first, second) => first - second);
+      return leadRow === undefined || shown.includes(leadRow)
+        ? shown
+        : [...shown, leadRow].toSorted((first, second) => first - second);
     },
   });
 
   useLayoutEffect(() => {
     const grid = gridRef.current;
-    if (!grid) {
+    const content = contentRef.current;
+    if (!(grid && content)) {
       return;
     }
     const measure = () => {
       setColumns(gridColumns(grid.clientWidth, TILE_MIN_WIDTH_PX, TILE_GAP_PX));
-      setScrollMargin(grid.getBoundingClientRect().top + window.scrollY);
+      setScrollMargin(content.getBoundingClientRect().top + window.scrollY);
+      const band = visibleBand();
+      setChrome({ top: band.top, bottom: window.innerHeight - band.bottom });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -247,9 +274,24 @@ export function FinderGrid({
     edits.deleteItems(selectedItems);
   }
 
+  function setFolderOpen(folderId: string, opened: boolean) {
+    setOpenFolders((current) =>
+      opened
+        ? [...current, folderId]
+        : current.filter((candidate) => candidate !== folderId)
+    );
+  }
+
   function step(key: (typeof GRID_ARROW_KEYS)[number], extend: boolean) {
     // The ref, not state: a held arrow key repeats faster than renders.
     const currentIndex = lead.current ? keys.indexOf(lead.current) : -1;
+    if (layout === "list" && (key === "ArrowRight" || key === "ArrowLeft")) {
+      const current = items[currentIndex];
+      if (current?.kind === "folder") {
+        setFolderOpen(current.folder._id, key === "ArrowRight");
+      }
+      return;
+    }
     const next = nextGridIndex({
       current: currentIndex === -1 ? undefined : currentIndex,
       key,
@@ -342,8 +384,7 @@ export function FinderGrid({
   function stepEdgeScroll() {
     edgeScrollFrame.current = undefined;
     const drag = marqueeDrag.current;
-    const view = { top: belowToolbar(), bottom: window.innerHeight };
-    const speed = drag ? edgeScrollSpeed(drag.pointer.y, view) : 0;
+    const speed = drag ? edgeScrollSpeed(drag.pointer.y, visibleBand()) : 0;
     const scrolledFrom = window.scrollY;
     window.scrollBy(0, speed);
     if (window.scrollY !== scrolledFrom) {
@@ -477,103 +518,181 @@ export function FinderGrid({
   const virtualRows = virtualizer.getVirtualItems();
 
   return (
-    <div
-      aria-label={label}
-      aria-multiselectable
-      className="flex-1 p-4 outline-none md:p-6"
-      onLostPointerCapture={endMarquee}
-      onPointerDown={(event) => {
-        lastPointerType.current = event.pointerType;
-        if (isOnBackground(event.currentTarget, event.target)) {
-          pressBackground(event);
-        }
-      }}
-      onPointerMove={moveMarquee}
-      ref={gridRef}
-      role="listbox"
-      tabIndex={leadItem ? -1 : 0}
-    >
+    <div className="flex flex-1 flex-col">
+      {layout === "list" ? <ListHeader /> : null}
       <div
-        className="relative w-full"
-        ref={contentRef}
-        style={{ height: `${virtualizer.getTotalSize()}px` }}
+        aria-label={label}
+        aria-multiselectable
+        className={cn(
+          "flex-1 outline-none",
+          layout === "grid" ? "p-4 md:p-6" : "px-2 pt-1 pb-4"
+        )}
+        onLostPointerCapture={endMarquee}
+        onPointerDown={(event) => {
+          lastPointerType.current = event.pointerType;
+          if (isOnBackground(event.currentTarget, event.target)) {
+            pressBackground(event);
+          }
+        }}
+        onPointerMove={moveMarquee}
+        ref={gridRef}
+        role="listbox"
+        tabIndex={leadItem ? -1 : 0}
       >
-        {virtualRows.map((row) => {
-          const rowItems = items.slice(
-            row.index * perRow,
-            (row.index + 1) * perRow
-          );
-          return (
+        <div
+          className="relative w-full"
+          ref={contentRef}
+          style={{ height: `${virtualizer.getTotalSize()}px` }}
+        >
+          {virtualRows.map((row) => {
+            const rowItems = items.slice(
+              row.index * perRow,
+              (row.index + 1) * perRow
+            );
+            return (
+              <div
+                className={cn(
+                  "absolute top-0 left-0 w-full",
+                  layout === "grid" ? "grid gap-x-2 pb-5" : "flex flex-col"
+                )}
+                data-index={row.index}
+                key={row.key}
+                ref={virtualizer.measureElement}
+                style={{
+                  transform: `translateY(${row.start - virtualizer.options.scrollMargin}px)`,
+                  ...(layout === "grid"
+                    ? {
+                        gridTemplateColumns: `repeat(${perRow}, minmax(0, 1fr))`,
+                      }
+                    : {}),
+                }}
+              >
+                {rowItems.map((item, offset) => {
+                  const index = row.index * perRow + offset;
+                  const key = gridItemKey(item);
+                  const id = itemIdOf(item);
+                  const selected = selectedKeys.has(key);
+                  const many = selected && selectedItems.length > 1;
+                  const depth = rows[index]?.depth ?? 0;
+                  const tile: TileProps = {
+                    layout,
+                    depth,
+                    striped: index % 2 === 1,
+                    disclosure:
+                      layout === "list" && item.kind === "folder"
+                        ? {
+                            open: openFolders.includes(item.folder._id),
+                            toggle: () =>
+                              setFolderOpen(
+                                item.folder._id,
+                                !openFolders.includes(item.folder._id)
+                              ),
+                          }
+                        : undefined,
+                    itemKey: key,
+                    selected,
+                    cut: clipped.has(id),
+                    pending: pendingIds.has(id),
+                    focusable:
+                      key === selection.lead ||
+                      (leadItem === undefined && index === 0),
+                    onContextMenu: () => {
+                      if (!selected) {
+                        selectOnly(key);
+                      }
+                    },
+                    onOpen: () => open(item),
+                    onClick: (event) => clickTile(key, item, event),
+                    menu: many ? (
+                      <SelectionMenu items={selectedItems} />
+                    ) : undefined,
+                  };
+                  return item.kind === "folder" ? (
+                    <FolderTile
+                      folder={item.folder}
+                      itemCount={item.itemCount}
+                      key={key}
+                      {...tile}
+                    />
+                  ) : (
+                    <BookmarkTile
+                      bookmark={item.bookmark}
+                      key={key}
+                      {...tile}
+                    />
+                  );
+                })}
+              </div>
+            );
+          })}
+          {marquee ? (
             <div
-              className={cn(
-                "absolute top-0 left-0 w-full",
-                layout === "grid" ? "grid gap-x-2 pb-5" : "flex flex-col"
-              )}
-              data-index={row.index}
-              key={row.key}
-              ref={virtualizer.measureElement}
+              aria-hidden
+              className="border-selection bg-selection/15 pointer-events-none absolute z-10 rounded-sm border"
+              data-marquee
               style={{
-                transform: `translateY(${row.start - virtualizer.options.scrollMargin}px)`,
-                ...(layout === "grid"
-                  ? { gridTemplateColumns: `repeat(${perRow}, minmax(0, 1fr))` }
-                  : {}),
+                left: marquee.left,
+                top: marquee.top,
+                width: marquee.right - marquee.left,
+                height: marquee.bottom - marquee.top,
               }}
-            >
-              {rowItems.map((item, offset) => {
-                const index = row.index * perRow + offset;
-                const key = gridItemKey(item);
-                const id = itemIdOf(item);
-                const selected = selectedKeys.has(key);
-                const many = selected && selectedItems.length > 1;
-                const tile: TileProps = {
-                  layout,
-                  itemKey: key,
-                  selected,
-                  cut: clipped.has(id),
-                  pending: pendingIds.has(id),
-                  focusable:
-                    key === selection.lead ||
-                    (leadItem === undefined && index === 0),
-                  onContextMenu: () => {
-                    if (!selected) {
-                      selectOnly(key);
-                    }
-                  },
-                  onOpen: () => open(item),
-                  onClick: (event) => clickTile(key, item, event),
-                  menu: many ? (
-                    <SelectionMenu items={selectedItems} />
-                  ) : undefined,
-                };
-                return item.kind === "folder" ? (
-                  <FolderTile
-                    folder={item.folder}
-                    itemCount={item.itemCount}
-                    key={key}
-                    {...tile}
-                  />
-                ) : (
-                  <BookmarkTile bookmark={item.bookmark} key={key} {...tile} />
-                );
-              })}
-            </div>
-          );
-        })}
-        {marquee ? (
-          <div
-            aria-hidden
-            className="border-selection bg-selection/15 pointer-events-none absolute z-10 rounded-sm border"
-            data-marquee
-            style={{
-              left: marquee.left,
-              top: marquee.top,
-              width: marquee.right - marquee.left,
-              height: marquee.bottom - marquee.top,
-            }}
-          />
-        ) : null}
+            />
+          ) : null}
+        </div>
       </div>
     </div>
+  );
+}
+
+// Finder's column headings over List; Name and Date Added sort bookmarks.
+function ListHeader() {
+  const { sort } = useViewPrefs();
+  return (
+    <div
+      className="bg-background/80 text-muted-foreground sticky top-13 z-10 border-b px-2 text-[0.6875rem] font-medium backdrop-blur-xl"
+      data-sticky="top"
+    >
+      <div className="flex h-7 items-center gap-3 px-3">
+        <SortHeading active={sort === "name"} className="flex-1" order="name">
+          Name
+        </SortHeading>
+        <span className="hidden w-40 shrink-0 sm:block">Details</span>
+        <SortHeading
+          active={sort === "saved"}
+          className="hidden w-28 shrink-0 justify-end md:flex"
+          order="saved"
+        >
+          Date Added
+        </SortHeading>
+      </div>
+    </div>
+  );
+}
+
+function SortHeading({
+  active,
+  children,
+  className,
+  order,
+}: {
+  active: boolean;
+  children: ReactNode;
+  className: string;
+  order: SortOrder;
+}) {
+  return (
+    <button
+      aria-pressed={active}
+      className={cn(
+        "hover:text-foreground aria-pressed:text-foreground flex items-center gap-1",
+        className
+      )}
+      onClick={() => setViewPrefs({ sort: order })}
+      type="button"
+    >
+      {children}
+      {active ? <ChevronDownIcon aria-hidden className="size-3" /> : null}
+    </button>
   );
 }
 
@@ -585,8 +704,19 @@ function isOnBackground(grid: Element, target: EventTarget) {
   );
 }
 
-function belowToolbar() {
-  return document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+// The part of the window between the sticky bars above and below the tiles.
+function visibleBand() {
+  const bars = (edge: "top" | "bottom") =>
+    Array.from(document.querySelectorAll(`[data-sticky="${edge}"]`), (bar) =>
+      bar.getBoundingClientRect()
+    );
+  return {
+    top: Math.max(0, ...bars("top").map((bar) => bar.bottom)),
+    bottom: Math.min(
+      window.innerHeight,
+      ...bars("bottom").map((bar) => bar.top)
+    ),
+  };
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -595,6 +725,10 @@ function clamp(value: number, min: number, max: number) {
 
 interface TileProps {
   cut: boolean;
+  // How far inside open folders a List row sits.
+  depth: number;
+  // A folder's triangle in List.
+  disclosure?: { open: boolean; toggle: () => void };
   focusable: boolean;
   itemKey: string;
   layout: Layout;
@@ -605,6 +739,7 @@ interface TileProps {
   onOpen: () => void;
   pending: boolean;
   selected: boolean;
+  striped: boolean;
 }
 
 function FolderTile({
@@ -632,7 +767,7 @@ function FolderTile({
           className={
             tile.layout === "grid"
               ? "h-14 w-[4.5rem] drop-shadow-sm"
-              : "h-5 w-6 shrink-0"
+              : "h-4 w-5 shrink-0"
           }
           color={folder.color}
           mark={folder.mark}
@@ -673,7 +808,10 @@ function BookmarkTile({
             <Favicon className="size-7 rounded-md" src={bookmark.faviconUrl} />
           </span>
         ) : (
-          <Favicon className="size-5 rounded" src={bookmark.faviconUrl} />
+          <Favicon
+            className="size-4 shrink-0 rounded-sm"
+            src={bookmark.faviconUrl}
+          />
         )
       }
       isDragging={isDragging}
@@ -689,6 +827,9 @@ function BookmarkTile({
 
 function Tile({
   layout,
+  depth,
+  disclosure,
+  striped,
   itemKey,
   cut,
   pending,
@@ -741,7 +882,8 @@ function Tile({
               "group focus-visible:ring-selection/60 outline-none select-none focus-visible:ring-2 data-[cut=true]:opacity-50 data-[dragging=true]:opacity-40",
               layout === "grid"
                 ? "flex flex-col items-center gap-1 rounded-xl p-1.5"
-                : "aria-selected:bg-selection data-[over=true]:bg-selection/20 flex items-center gap-3 rounded-lg px-3 py-2 aria-selected:text-white"
+                : "aria-selected:bg-selection data-[over=true]:bg-selection/20 flex h-7 items-center gap-3 rounded-md px-3 text-[0.8125rem] aria-selected:text-white",
+              layout === "list" && striped && "bg-muted/60"
             )}
             data-cut={cut}
             data-dragging={isDragging}
@@ -774,11 +916,38 @@ function Tile({
           </>
         ) : (
           <>
-            {glyph}
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">{name}</span>
+            <span
+              className="flex min-w-0 flex-1 items-center gap-1.5"
+              style={{ paddingLeft: depth * INDENT_PX }}
+            >
+              {disclosure ? (
+                <button
+                  // Hidden from screen readers: → and ← on the row do the same.
+                  aria-hidden
+                  className="text-muted-foreground hover:text-foreground flex size-4 shrink-0 items-center justify-center group-aria-selected:text-white"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    disclosure.toggle();
+                  }}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                  tabIndex={-1}
+                  type="button"
+                >
+                  <ChevronRightIcon
+                    aria-hidden
+                    className={cn(
+                      "size-3.5 transition-transform",
+                      disclosure.open && "rotate-90"
+                    )}
+                  />
+                </button>
+              ) : (
+                <span aria-hidden className="size-4 shrink-0" />
+              )}
+              {glyph}
+              <span className="min-w-0 truncate">{name}</span>
               {note ? (
-                <span className="text-meta block truncate text-xs group-aria-selected:text-white/80">
+                <span className="text-meta min-w-0 truncate text-xs group-aria-selected:text-white/80">
                   {note}
                 </span>
               ) : null}
