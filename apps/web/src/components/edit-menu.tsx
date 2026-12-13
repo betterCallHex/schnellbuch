@@ -46,13 +46,7 @@ export function EditMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button
-            aria-label="Edit"
-            className="rounded-full"
-            size="icon"
-            title="Edit"
-            variant="outline"
-          />
+          <Button aria-label="Edit" size="icon" title="Edit" variant="ghost" />
         }
       >
         <Undo2Icon />

@@ -13,6 +13,7 @@ import { Toolbar } from "@/components/toolbar";
 import { type FolderEntry, useLibrary } from "@/lib/library";
 import { useSyncedId } from "@/lib/offline-queue-store";
 import { optionalText } from "@/lib/search-params";
+import { useSelectedItems } from "@/lib/selection";
 import { useGoUpShortcut, usePaste } from "@/lib/shortcuts";
 import { useViewPrefs } from "@/lib/view-prefs";
 import { bookmarksIn, sortBookmarks } from "@/lib/views";
@@ -34,21 +35,21 @@ function BrowsePage() {
   const current = flatFolders.find((entry) => entry._id === folderId);
   const missing = loaded && folderId !== undefined && current === undefined;
   const trail = folderTrail(flatFolders, current);
-  const childFolders = current ? current.children : tree;
-  const items: GridItem[] = [
-    ...childFolders.map((child) => ({
+  const itemsIn = (parent: FolderEntry | undefined): GridItem[] => [
+    ...(parent ? parent.children : tree).map((child) => ({
       kind: "folder" as const,
       folder: child,
       itemCount:
         child.children.length + bookmarksIn(bookmarks, child._id).length,
     })),
-    ...sortBookmarks(bookmarksIn(bookmarks, folderId), sort).map(
+    ...sortBookmarks(bookmarksIn(bookmarks, parent?._id), sort).map(
       (bookmark) => ({
         kind: "bookmark" as const,
         bookmark,
       })
     ),
   ];
+  const items = current || !folderId ? itemsIn(current) : [];
   const revealed = select
     ? items.find((item) =>
         item.kind === "folder"
@@ -68,15 +69,14 @@ function BrowsePage() {
 
   return (
     <>
-      <Toolbar view>
-        <Breadcrumbs trail={trail} />
-      </Toolbar>
+      <Toolbar title={current?.name ?? "Bookmarks"} view />
       <main className="flex flex-1 flex-col">
         {missing ? <MissingFolder /> : null}
         {loaded && !missing && items.length === 0 ? <EmptyFolder /> : null}
         {items.length > 0 ? (
           <FinderGrid
             items={items}
+            itemsIn={itemsIn}
             key={`${folderId ?? "top-level"}:${layout}:${select ?? ""}`}
             label={current?.name ?? "Bookmarks"}
             layout={layout}
@@ -84,6 +84,13 @@ function BrowsePage() {
           />
         ) : null}
       </main>
+      <footer
+        className="bg-background/80 sticky bottom-0 z-20 border-t backdrop-blur-xl"
+        data-sticky="bottom"
+      >
+        <Breadcrumbs trail={trail} />
+        <StatusBar count={items.length} />
+      </footer>
     </>
   );
 }
@@ -97,6 +104,29 @@ function folderTrail(folders: FolderEntry[], current: FolderEntry | undefined) {
     cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
   }
   return trail;
+}
+
+function StatusBar({ count }: { count: number }) {
+  const selected = useSelectedItems().length;
+  return (
+    <p
+      aria-live="polite"
+      className="text-muted-foreground border-t px-3 py-1 text-center text-[0.6875rem]"
+    >
+      {statusText(count, selected)}
+    </p>
+  );
+}
+
+// Rows inside open folders in List aren't counted, so their selection can
+// outnumber the folder's own items.
+function statusText(count: number, selected: number) {
+  if (selected === 0) {
+    return count === 1 ? "1 item" : `${count} items`;
+  }
+  return selected > count
+    ? `${selected} selected`
+    : `${selected} of ${count} selected`;
 }
 
 function EmptyFolder() {

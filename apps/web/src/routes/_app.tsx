@@ -5,6 +5,7 @@ import { AppDialogsProvider } from "@/components/app-dialogs";
 import { CommandPalette } from "@/components/command-palette";
 import { LibraryProvider } from "@/components/library-provider";
 import { OfflineBanner } from "@/components/offline-banner";
+import { Sidebar } from "@/components/sidebar";
 import { type DragItem, type DropTarget, dragSensors } from "@/lib/drag";
 import { useLibrary } from "@/lib/library";
 import { useLibraryEdits } from "@/lib/library-edits";
@@ -58,9 +59,12 @@ function AppShell() {
   return (
     <AppDialogsProvider>
       <DragDropProvider onDragEnd={fileDroppedItem} sensors={dragSensors}>
-        <div className="flex min-h-svh flex-col">
-          <OfflineBanner />
-          <Outlet />
+        <div className="flex min-h-svh">
+          <Sidebar />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <OfflineBanner />
+            <Outlet />
+          </div>
         </div>
       </DragDropProvider>
       <CommandPalette />

@@ -30,9 +30,7 @@ const CHECKED = new Intl.DateTimeFormat(undefined, {
 function Health() {
   return (
     <>
-      <Toolbar>
-        <h1 className="truncate px-1.5 font-semibold">Library health</h1>
-      </Toolbar>
+      <Toolbar title="Library health" />
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 md:p-6">
         <BrokenLinks />
         <Duplicates />
