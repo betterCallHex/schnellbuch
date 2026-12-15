@@ -1,5 +1,10 @@
 import { describe, expect, test as it } from "bun:test";
-import { gridColumns, nextGridIndex, selectRange } from "./grid-navigation";
+import {
+  clickSelection,
+  gridColumns,
+  nextGridIndex,
+  selectRange,
+} from "./grid-navigation";
 
 describe("nextGridIndex", () => {
   it("left and right step through items, up and down jump a row", () => {
@@ -64,5 +69,42 @@ describe("selectRange", () => {
 
   it("falls back to the clicked key when the anchor is gone", () => {
     expect(selectRange(keys, "z", "c")).toEqual(["c"]);
+  });
+});
+
+describe("clickSelection", () => {
+  const keys = ["a", "b", "c", "d"];
+  const picked = { anchor: "b", lead: "b", keys: ["b"] };
+
+  it("a plain click selects only that item", () => {
+    expect(clickSelection(picked, keys, "d", {})).toEqual({
+      anchor: "d",
+      lead: "d",
+      keys: ["d"],
+    });
+  });
+
+  it("⌘ adds an item, or takes a selected one away", () => {
+    expect(clickSelection(picked, keys, "d", { toggle: true }).keys).toEqual([
+      "b",
+      "d",
+    ]);
+    expect(clickSelection(picked, keys, "b", { toggle: true }).keys).toEqual(
+      []
+    );
+  });
+
+  it("⇧ selects everything from the anchor", () => {
+    expect(clickSelection(picked, keys, "d", { extend: true })).toEqual({
+      anchor: "b",
+      lead: "d",
+      keys: ["b", "c", "d"],
+    });
+  });
+
+  it("⇧ with nothing selected yet selects only that item", () => {
+    expect(
+      clickSelection({ keys: [] }, keys, "c", { extend: true }).keys
+    ).toEqual(["c"]);
   });
 });

@@ -6,7 +6,25 @@ import { FolderGlyph } from "@/components/folder-glyph";
 import { type DropTarget, dropTargetId } from "@/lib/drag";
 import type { FolderEntry } from "@/lib/library";
 
-export function Breadcrumbs({ trail }: { trail: FolderEntry[] }) {
+export function Breadcrumbs({
+  trail,
+  tag,
+}: {
+  trail: FolderEntry[];
+  // Browsing a tag, which has no place among the folders.
+  tag?: string;
+}) {
+  if (tag) {
+    return (
+      <p className="flex items-center gap-1.5 px-3 py-1 text-xs">
+        <span
+          aria-hidden
+          className="border-muted-foreground size-2.5 rounded-full border-[1.5px]"
+        />
+        {tag}
+      </p>
+    );
+  }
   return (
     <nav aria-label="Folder path" className="overflow-x-auto px-2 py-0.5">
       <ol className="flex min-w-0 items-center gap-0.5 text-xs">

@@ -9,6 +9,11 @@ describe("parseViewPrefs", () => {
     });
   });
 
+  it("reads columns and gallery", () => {
+    expect(parseViewPrefs('{"layout":"columns"}').layout).toBe("columns");
+    expect(parseViewPrefs('{"layout":"gallery"}').layout).toBe("gallery");
+  });
+
   it("falls back to icons, newest first, for anything else", () => {
     const defaults = { layout: "grid", sort: "saved" } as const;
     expect(parseViewPrefs(null)).toEqual(defaults);

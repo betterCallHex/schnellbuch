@@ -2,7 +2,9 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { SortOrder } from "@/lib/views";
 
-export type Layout = "grid" | "list";
+const LAYOUTS = ["grid", "list", "columns", "gallery"] as const;
+
+export type Layout = (typeof LAYOUTS)[number];
 
 interface ViewPrefs {
   layout: Layout;
@@ -37,7 +39,7 @@ export function parseViewPrefs(value: string | null): ViewPrefs {
   try {
     const stored = JSON.parse(value ?? "{}") as Partial<ViewPrefs>;
     return {
-      layout: stored.layout === "list" ? "list" : "grid",
+      layout: LAYOUTS.find((layout) => layout === stored.layout) ?? "grid",
       sort: stored.sort === "name" ? "name" : "saved",
     };
   } catch {

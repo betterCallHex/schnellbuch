@@ -3,7 +3,9 @@ import {
   PointerActivationConstraints,
   PointerSensor,
 } from "@dnd-kit/dom";
+import { useDraggable, useDroppable } from "@dnd-kit/react";
 import type { Id } from "@schnellbuch/backend/data-model";
+import type { LibraryItem } from "@/lib/selection";
 
 const CONTROLS = "button, input, select, textarea";
 const TOUCH_HOLD_MS = 250;
@@ -24,6 +26,34 @@ export function dragItemId(item: DragItem) {
 
 export function dropTargetId(target: DropTarget) {
   return `drop:${target.folderId ?? "top-level"}`;
+}
+
+// Lets an item be dragged, and a folder take what's dropped on it.
+export function useItemDragDrop(item: LibraryItem) {
+  const drag: DragItem =
+    item.kind === "folder"
+      ? { kind: "folder", id: item.folder._id }
+      : { kind: "bookmark", id: item.bookmark._id };
+  const target: DropTarget = {
+    folderId: item.kind === "folder" ? item.folder._id : null,
+  };
+  const { ref: dragRef, isDragging } = useDraggable({
+    id: dragItemId(drag),
+    data: drag,
+  });
+  const { ref: dropRef, isDropTarget } = useDroppable({
+    id: item.kind === "folder" ? dropTargetId(target) : `none:${drag.id}`,
+    data: target,
+    disabled: item.kind !== "folder",
+  });
+  return {
+    ref: (element: Element | null) => {
+      dragRef(element);
+      dropRef(element);
+    },
+    isDragging,
+    isDropTarget,
+  };
 }
 
 export const dragSensors = [

@@ -1,18 +1,10 @@
-import { useDraggable, useDroppable } from "@dnd-kit/react";
 import { detectPlatform, useHotkeys } from "@tanstack/react-hotkeys";
-import { useNavigate } from "@tanstack/react-router";
 import {
   defaultRangeExtractor,
   useWindowVirtualizer,
 } from "@tanstack/react-virtual";
 import { cn } from "cn";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CloudUploadIcon,
-  TagIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import {
   type MouseEvent,
   type PointerEvent,
@@ -22,30 +14,30 @@ import {
   useRef,
   useState,
 } from "react";
-import { useOpenDialog } from "@/components/app-dialogs";
-import { Favicon } from "@/components/favicon";
-import { FolderGlyph } from "@/components/folder-glyph";
+import { useItemActions, useSelectionShared } from "@/components/item-actions";
 import {
-  BookmarkMenu,
-  FolderMenu,
-  SelectionMenu,
-} from "@/components/item-menu";
+  BrokenBadge,
+  ItemGlyph,
+  PendingBadge,
+  TagBadge,
+} from "@/components/item-glyph";
+import { ItemMenu } from "@/components/item-menu";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useHeldClip } from "@/lib/clipboard";
 import { disclose } from "@/lib/disclosure";
-import { type DragItem, dragItemId, dropTargetId } from "@/lib/drag";
+import { dragItemId, useItemDragDrop } from "@/lib/drag";
 import {
+  clickSelection,
   GRID_ARROW_KEYS,
   gridColumns,
   nextGridIndex,
-  selectRange,
+  type Selection,
 } from "@/lib/grid-navigation";
 import {
   type BookmarkEntry,
   type FolderEntry,
   useLibrary,
 } from "@/lib/library";
-import { useLibraryEdits } from "@/lib/library-edits";
 import {
   type Box,
   boxBetween,
@@ -54,14 +46,15 @@ import {
   indexesInBox,
   type Point,
 } from "@/lib/marquee";
-import { itemId, type LibraryItem, showSelection } from "@/lib/selection";
-import { putOnClipboard, SHORTCUTS } from "@/lib/shortcuts";
-import { type Layout, setViewPrefs, useViewPrefs } from "@/lib/view-prefs";
-import { displayHost, type SortOrder } from "@/lib/views";
+import { itemId, itemName, type LibraryItem } from "@/lib/selection";
+import { setViewPrefs, useViewPrefs } from "@/lib/view-prefs";
+import { displayHost, itemCountLabel, type SortOrder } from "@/lib/views";
 
 export type GridItem =
   | { kind: "folder"; folder: FolderEntry; itemCount: number }
   | { kind: "bookmark"; bookmark: BookmarkEntry };
+
+type GridLayout = "grid" | "list";
 
 const TILE_MIN_WIDTH_PX = 112;
 const TILE_GAP_PX = 8;
@@ -70,12 +63,14 @@ const ESTIMATED_ROW_PX = { grid: 136, list: 28 };
 const INDENT_PX = 16;
 const OVERSCAN_ROWS = 4;
 const SAVED_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
-
-interface Selection {
-  anchor?: string;
-  keys: string[];
-  lead?: string;
-}
+// Finder's List columns after Name, each with its width and from which
+// breakpoint it shows.
+const LIST_COLUMNS = {
+  site: "hidden w-40 sm:block",
+  date: "hidden w-28 md:block",
+  size: "hidden w-20 lg:block",
+  kind: "hidden w-20 lg:block",
+};
 
 interface MarqueeDrag {
   base: Selection;
@@ -97,7 +92,7 @@ export function FinderGrid({
   // What an open folder shows beneath it in List.
   itemsIn: (folder: FolderEntry) => GridItem[];
   label: string;
-  layout: Layout;
+  layout: GridLayout;
   // A tile to select and scroll to when the folder opens.
   revealKey?: string;
 }) {
@@ -117,9 +112,7 @@ export function FinderGrid({
   const marqueeDrag = useRef<MarqueeDrag | undefined>(undefined);
   const edgeScrollFrame = useRef<number | undefined>(undefined);
   const lastPointerType = useRef("mouse");
-  const navigate = useNavigate();
-  const openDialog = useOpenDialog();
-  const edits = useLibraryEdits();
+  const { open, remove } = useItemActions();
   const clip = useHeldClip();
   const { pendingIds } = useLibrary();
   const rows =
@@ -186,13 +179,7 @@ export function FinderGrid({
     return () => observer.disconnect();
   }, []);
 
-  const selectedIds = selectedItems.map(itemId).join();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: selectedIds stands for selectedItems, which is a new array every render
-  useEffect(() => {
-    showSelection(selectedItems);
-  }, [selectedIds]);
-
-  useEffect(() => () => showSelection([]), []);
+  useSelectionShared(selectedItems);
 
   useEffect(
     () => () => {
@@ -253,27 +240,6 @@ export function FinderGrid({
     setSelection(next);
   }
 
-  function open(item: GridItem) {
-    if (item.kind === "folder") {
-      navigate({ to: "/", search: { folder: item.folder._id } });
-      return;
-    }
-    window.open(item.bookmark.url, "_blank", "noopener,noreferrer");
-  }
-
-  function remove() {
-    const [only] = selectedItems;
-    if (selectedItems.length === 1 && only?.kind === "folder") {
-      openDialog({ kind: "delete-folder", folder: only.folder });
-      return;
-    }
-    if (selectedItems.some((item) => item.kind === "folder")) {
-      openDialog({ kind: "delete-items", items: selectedItems });
-      return;
-    }
-    edits.deleteItems(selectedItems);
-  }
-
   function setFolderOpen(folderId: string, opened: boolean) {
     setOpenFolders((current) =>
       opened
@@ -302,15 +268,7 @@ export function FinderGrid({
     if (!nextKey) {
       return;
     }
-    if (extend && selection.anchor) {
-      changeSelection({
-        anchor: selection.anchor,
-        lead: nextKey,
-        keys: selectRange(keys, selection.anchor, nextKey),
-      });
-    } else {
-      selectOnly(nextKey);
-    }
+    changeSelection(clickSelection(selection, keys, nextKey, { extend }));
     focusKey(nextKey);
   }
 
@@ -319,25 +277,12 @@ export function FinderGrid({
       open(item);
       return;
     }
-    if (event.metaKey || event.ctrlKey) {
-      changeSelection({
-        anchor: key,
-        lead: key,
-        keys: selectedKeys.has(key)
-          ? selection.keys.filter((candidate) => candidate !== key)
-          : [...selection.keys, key],
-      });
-      return;
-    }
-    if (event.shiftKey && selection.anchor) {
-      changeSelection({
-        anchor: selection.anchor,
-        lead: key,
-        keys: selectRange(keys, selection.anchor, key),
-      });
-      return;
-    }
-    selectOnly(key);
+    changeSelection(
+      clickSelection({ ...selection, keys: [...selectedKeys] }, keys, key, {
+        toggle: event.metaKey || event.ctrlKey,
+        extend: event.shiftKey,
+      })
+    );
   }
 
   function pressBackground(event: PointerEvent<HTMLDivElement>) {
@@ -481,7 +426,7 @@ export function FinderGrid({
       },
       {
         hotkey: "Mod+Backspace",
-        callback: () => selectedItems.length > 0 && remove(),
+        callback: () => selectedItems.length > 0 && remove(selectedItems),
       },
       {
         hotkey: "Escape",
@@ -499,20 +444,6 @@ export function FinderGrid({
       },
     ],
     { target: gridRef, ignoreInputs: false }
-  );
-
-  useHotkeys(
-    [
-      {
-        hotkey: SHORTCUTS.copy,
-        callback: () => putOnClipboard(selectedItems, "copy"),
-      },
-      {
-        hotkey: SHORTCUTS.cut,
-        callback: () => putOnClipboard(selectedItems, "cut"),
-      },
-    ],
-    { enabled: selectedItems.length > 0, ignoreInputs: true }
   );
 
   const virtualRows = virtualizer.getVirtualItems();
@@ -570,9 +501,8 @@ export function FinderGrid({
                 {rowItems.map((item, offset) => {
                   const index = row.index * perRow + offset;
                   const key = gridItemKey(item);
-                  const id = itemIdOf(item);
+                  const id = itemId(item);
                   const selected = selectedKeys.has(key);
-                  const many = selected && selectedItems.length > 1;
                   const depth = rows[index]?.depth ?? 0;
                   const tile: TileProps = {
                     layout,
@@ -603,24 +533,15 @@ export function FinderGrid({
                     },
                     onOpen: () => open(item),
                     onClick: (event) => clickTile(key, item, event),
-                    menu: many ? (
-                      <SelectionMenu items={selectedItems} />
-                    ) : undefined,
+                    menu: (
+                      <ItemMenu
+                        item={item}
+                        onOpen={() => open(item)}
+                        selection={selectedItems}
+                      />
+                    ),
                   };
-                  return item.kind === "folder" ? (
-                    <FolderTile
-                      folder={item.folder}
-                      itemCount={item.itemCount}
-                      key={key}
-                      {...tile}
-                    />
-                  ) : (
-                    <BookmarkTile
-                      bookmark={item.bookmark}
-                      key={key}
-                      {...tile}
-                    />
-                  );
+                  return <Tile item={item} key={key} {...tile} />;
                 })}
               </div>
             );
@@ -649,21 +570,23 @@ function ListHeader() {
   const { sort } = useViewPrefs();
   return (
     <div
-      className="bg-background/80 text-muted-foreground sticky top-13 z-10 border-b px-2 text-[0.6875rem] font-medium backdrop-blur-xl"
+      className="bg-background/75 text-muted-foreground sticky top-13 z-10 border-b px-2 text-[0.6875rem] font-medium backdrop-blur-xl"
       data-sticky="top"
     >
-      <div className="flex h-7 items-center gap-3 px-3">
+      <div className="flex h-7 items-center gap-3 px-3 [&>*:not(:first-child)]:border-l [&>*:not(:first-child)]:pl-2">
         <SortHeading active={sort === "name"} className="flex-1" order="name">
           Name
         </SortHeading>
-        <span className="hidden w-40 shrink-0 sm:block">Details</span>
+        <span className={cn("shrink-0", LIST_COLUMNS.site)}>Site</span>
         <SortHeading
           active={sort === "saved"}
-          className="hidden w-28 shrink-0 justify-end md:flex"
+          className={cn("shrink-0", LIST_COLUMNS.date, "md:flex")}
           order="saved"
         >
           Date Added
         </SortHeading>
+        <span className={cn("shrink-0", LIST_COLUMNS.size)}>Size</span>
+        <span className={cn("shrink-0", LIST_COLUMNS.kind)}>Kind</span>
       </div>
     </div>
   );
@@ -731,9 +654,8 @@ interface TileProps {
   disclosure?: { open: boolean; toggle: () => void };
   focusable: boolean;
   itemKey: string;
-  layout: Layout;
-  // Replaces the tile's own menu while several tiles are selected.
-  menu?: ReactNode;
+  layout: GridLayout;
+  menu: ReactNode;
   onClick: (event: MouseEvent) => void;
   onContextMenu: () => void;
   onOpen: () => void;
@@ -742,90 +664,8 @@ interface TileProps {
   striped: boolean;
 }
 
-function FolderTile({
-  folder,
-  itemCount,
-  menu,
-  ...tile
-}: TileProps & { folder: FolderEntry; itemCount: number }) {
-  const item: DragItem = { kind: "folder", id: folder._id };
-  const target = { folderId: folder._id };
-  const { ref: dragRef, isDragging } = useDraggable({
-    id: dragItemId(item),
-    data: item,
-  });
-  const { ref: dropRef, isDropTarget } = useDroppable({
-    id: dropTargetId(target),
-    data: target,
-  });
-  return (
-    <Tile
-      {...tile}
-      dropping={isDropTarget}
-      glyph={
-        <FolderGlyph
-          className={
-            tile.layout === "grid"
-              ? "h-14 w-[4.5rem] drop-shadow-sm"
-              : "h-4 w-5 shrink-0"
-          }
-          color={folder.color}
-          mark={folder.mark}
-        />
-      }
-      isDragging={isDragging}
-      menu={menu ?? <FolderMenu folder={folder} onOpen={tile.onOpen} />}
-      name={folder.name}
-      refs={(element) => {
-        dragRef(element);
-        dropRef(element);
-      }}
-      subtitle={itemCount === 1 ? "1 item" : `${itemCount} items`}
-    />
-  );
-}
-
-function BookmarkTile({
-  bookmark,
-  menu,
-  ...tile
-}: TileProps & { bookmark: BookmarkEntry }) {
-  const item: DragItem = { kind: "bookmark", id: bookmark._id };
-  const { ref, isDragging } = useDraggable({
-    id: dragItemId(item),
-    data: item,
-  });
-  const gone = bookmark.linkCheck?.status === "gone";
-  return (
-    <Tile
-      {...tile}
-      badge={gone ? <BrokenBadge /> : null}
-      date={SAVED_DATE.format(bookmark.savedAt ?? bookmark._creationTime)}
-      dropping={false}
-      glyph={
-        tile.layout === "grid" ? (
-          <span className="bg-card flex size-14 items-center justify-center rounded-2xl border shadow-sm">
-            <Favicon className="size-7 rounded-md" src={bookmark.faviconUrl} />
-          </span>
-        ) : (
-          <Favicon
-            className="size-4 shrink-0 rounded-sm"
-            src={bookmark.faviconUrl}
-          />
-        )
-      }
-      isDragging={isDragging}
-      menu={menu ?? <BookmarkMenu bookmark={bookmark} onOpen={tile.onOpen} />}
-      name={bookmark.title}
-      note={bookmark.note}
-      refs={ref}
-      subtitle={displayHost(bookmark.url)}
-      tags={bookmark.tags}
-    />
-  );
-}
-
 function Tile({
+  item,
   layout,
   depth,
   disclosure,
@@ -835,37 +675,17 @@ function Tile({
   pending,
   selected,
   focusable,
-  dropping,
-  isDragging,
-  glyph,
-  badge,
-  name,
-  note,
-  tags = [],
-  subtitle,
-  date,
   menu,
-  refs,
   onContextMenu,
   onOpen,
   onClick,
-}: Omit<TileProps, "menu"> & {
-  badge?: ReactNode;
-  date?: string;
-  dropping: boolean;
-  glyph: ReactNode;
-  isDragging: boolean;
-  menu: ReactNode;
-  name: string;
-  note?: string;
-  refs: (element: Element | null) => void;
-  subtitle: string;
-  tags?: string[];
-}) {
+}: TileProps & { item: GridItem }) {
+  const { ref, isDragging, isDropTarget } = useItemDragDrop(item);
+  const { name, note, tags, gone, columns } = tileFacts(item);
   const marks = (
     <>
       {pending ? <PendingBadge /> : null}
-      {badge}
+      {gone ? <BrokenBadge /> : null}
     </>
   );
   const tooltip = [name, note, tags.length > 0 && `Tags: ${tags.join(", ")}`]
@@ -882,16 +702,16 @@ function Tile({
               "group focus-visible:ring-selection/60 outline-none select-none focus-visible:ring-2 data-[cut=true]:opacity-50 data-[dragging=true]:opacity-40",
               layout === "grid"
                 ? "flex flex-col items-center gap-1 rounded-xl p-1.5"
-                : "aria-selected:bg-selection data-[over=true]:bg-selection/20 flex h-7 items-center gap-3 rounded-md px-3 text-[0.8125rem] aria-selected:text-white",
-              layout === "list" && striped && "bg-muted/60"
+                : "aria-selected:bg-selection data-[over=true]:bg-selection/20 flex h-7 items-center gap-3 rounded-[0.3125rem] px-3 text-[0.8125rem] aria-selected:text-white",
+              layout === "list" && striped && "bg-stripe"
             )}
             data-cut={cut}
             data-dragging={isDragging}
             data-key={itemKey}
-            data-over={dropping}
+            data-over={isDropTarget}
             onClick={onClick}
             onDoubleClick={onOpen}
-            ref={refs}
+            ref={ref}
             role="option"
             tabIndex={focusable ? 0 : -1}
             title={tooltip}
@@ -900,8 +720,8 @@ function Tile({
       >
         {layout === "grid" ? (
           <>
-            <span className="group-aria-selected:bg-muted group-data-[over=true]:bg-selection/20 group-data-[over=true]:ring-selection relative flex h-[4.5rem] w-full items-center justify-center rounded-lg transition-colors group-data-[over=true]:ring-2">
-              {glyph}
+            <span className="group-aria-selected:bg-unemphasized group-data-[over=true]:bg-selection/20 group-data-[over=true]:ring-selection relative flex h-[4.5rem] w-full items-center justify-center rounded-lg transition-colors group-data-[over=true]:ring-2">
+              <ItemGlyph item={item} size="tile" />
               <span className="absolute bottom-0.5 left-1/2 flex translate-x-5 gap-0.5">
                 {marks}
                 {tags.length > 0 ? <TagBadge tags={tags} /> : null}
@@ -911,7 +731,7 @@ function Tile({
               {name}
             </span>
             <span className="text-meta max-w-full truncate text-xs">
-              {subtitle}
+              {item.kind === "folder" ? columns.size : columns.site}
             </span>
           </>
         ) : (
@@ -933,18 +753,21 @@ function Tile({
                   tabIndex={-1}
                   type="button"
                 >
-                  <ChevronRightIcon
+                  <svg
                     aria-hidden
                     className={cn(
-                      "size-3.5 transition-transform",
+                      "size-2.5 transition-transform",
                       disclosure.open && "rotate-90"
                     )}
-                  />
+                    viewBox="0 0 10 10"
+                  >
+                    <path d="M2.5 1.2 8.3 5l-5.8 3.8z" fill="currentColor" />
+                  </svg>
                 </button>
               ) : (
                 <span aria-hidden className="size-4 shrink-0" />
               )}
-              {glyph}
+              <ItemGlyph item={item} size="row" />
               <span className="min-w-0 truncate">{name}</span>
               {note ? (
                 <span className="text-meta min-w-0 truncate text-xs group-aria-selected:text-white/80">
@@ -954,12 +777,17 @@ function Tile({
             </span>
             <TagChips tags={tags} />
             {marks}
-            <span className="text-meta hidden w-40 shrink-0 truncate text-xs group-aria-selected:text-white/80 sm:block">
-              {subtitle}
-            </span>
-            <span className="text-meta hidden w-28 shrink-0 text-right text-xs group-aria-selected:text-white/80 md:block">
-              {date ?? ""}
-            </span>
+            {Object.entries(LIST_COLUMNS).map(([column, className]) => (
+              <span
+                className={cn(
+                  "text-muted-foreground shrink-0 truncate pl-2 text-xs group-aria-selected:text-white/85",
+                  className
+                )}
+                key={column}
+              >
+                {columns[column as keyof typeof LIST_COLUMNS]}
+              </span>
+            ))}
           </>
         )}
       </ContextMenuTrigger>
@@ -968,17 +796,25 @@ function Tile({
   );
 }
 
-function TagBadge({ tags }: { tags: string[] }) {
-  const label = `Tagged ${tags.join(", ")}`;
-  return (
-    <span
-      className="bg-background text-muted-foreground flex size-5 items-center justify-center rounded-full border shadow-sm"
-      title={label}
-    >
-      <TagIcon aria-hidden className="size-3" />
-      <span className="sr-only">{label}</span>
-    </span>
-  );
+// What a tile shows about its item, and its text in each List column.
+function tileFacts(item: GridItem) {
+  const bookmark = item.kind === "bookmark" ? item.bookmark : undefined;
+  const added =
+    item.kind === "folder"
+      ? item.folder._creationTime
+      : (item.bookmark.savedAt ?? item.bookmark._creationTime);
+  return {
+    name: itemName(item),
+    note: bookmark?.note,
+    tags: bookmark?.tags ?? [],
+    gone: bookmark?.linkCheck?.status === "gone",
+    columns: {
+      site: bookmark ? displayHost(bookmark.url) : "--",
+      date: SAVED_DATE.format(added),
+      size: item.kind === "folder" ? itemCountLabel(item.itemCount) : "--",
+      kind: bookmark ? "Bookmark" : "Folder",
+    } satisfies Record<keyof typeof LIST_COLUMNS, string>,
+  };
 }
 
 const VISIBLE_TAG_CHIPS = 3;
@@ -1005,34 +841,6 @@ function TagChips({ tags }: { tags: string[] }) {
       ) : null}
     </span>
   );
-}
-
-function PendingBadge() {
-  return (
-    <span
-      className="bg-background text-muted-foreground flex size-5 items-center justify-center rounded-full border shadow-sm"
-      title="Waiting to sync"
-    >
-      <CloudUploadIcon aria-hidden className="size-3" />
-      <span className="sr-only">Waiting to sync</span>
-    </span>
-  );
-}
-
-function BrokenBadge() {
-  return (
-    <span
-      className="bg-background flex size-5 items-center justify-center rounded-full border text-amber-600 shadow-sm"
-      title="This page seems to be gone"
-    >
-      <TriangleAlertIcon aria-hidden className="size-3" />
-      <span className="sr-only">This page seems to be gone</span>
-    </span>
-  );
-}
-
-function itemIdOf(item: GridItem) {
-  return item.kind === "folder" ? item.folder._id : item.bookmark._id;
 }
 
 export function gridItemKey(item: GridItem | LibraryItem) {

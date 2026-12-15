@@ -1,9 +1,12 @@
 import {
   ArrowDownWideNarrowIcon,
+  Columns3Icon,
+  GalleryHorizontalEndIcon,
   LayoutGridIcon,
   ListIcon,
+  type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { CAPSULE_BUTTON, Capsule } from "@/components/capsule";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -18,67 +21,58 @@ import {
 import { type Layout, setViewPrefs, useViewPrefs } from "@/lib/view-prefs";
 import type { SortOrder } from "@/lib/views";
 
-// Wide screens get Icons/List and Sort in the toolbar; on phones they sit in
+const LAYOUTS: { value: Layout; label: string; Icon: LucideIcon }[] = [
+  { value: "grid", label: "Icons", Icon: LayoutGridIcon },
+  { value: "list", label: "List", Icon: ListIcon },
+  { value: "columns", label: "Columns", Icon: Columns3Icon },
+  { value: "gallery", label: "Gallery", Icon: GalleryHorizontalEndIcon },
+];
+
+// Wide screens get the views and Sort in the toolbar; on phones they sit in
 // the toolbar's ⋯ menu (ViewOptions).
 export function ViewMenu() {
   const { layout } = useViewPrefs();
   return (
-    <div className="hidden items-center gap-1 sm:flex">
-      <fieldset
-        aria-label="View"
-        className="bg-muted/60 flex items-center rounded-lg p-0.5"
-      >
-        <LayoutButton current={layout} label="Icons" value="grid">
-          <LayoutGridIcon />
-        </LayoutButton>
-        <LayoutButton current={layout} label="List" value="list">
-          <ListIcon />
-        </LayoutButton>
-      </fieldset>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
+    <div className="hidden items-center gap-2 sm:flex">
+      <Capsule>
+        <fieldset aria-label="View" className="flex items-center">
+          {LAYOUTS.map(({ value, label, Icon }) => (
             <Button
-              aria-label="Sort"
-              size="icon"
-              title="Sort"
+              aria-label={label}
+              aria-pressed={layout === value}
+              className="hover:bg-unemphasized aria-pressed:bg-unemphasized dark:hover:bg-unemphasized h-8 w-9 rounded-full"
+              key={value}
+              onClick={() => setViewPrefs({ layout: value })}
+              size="icon-sm"
+              title={label}
               variant="ghost"
-            />
-          }
-        >
-          <ArrowDownWideNarrowIcon />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          <SortOptions />
-        </DropdownMenuContent>
-      </DropdownMenu>
+            >
+              <Icon />
+            </Button>
+          ))}
+        </fieldset>
+      </Capsule>
+      <Capsule>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                aria-label="Sort"
+                className={CAPSULE_BUTTON}
+                size="icon"
+                title="Sort"
+                variant="ghost"
+              />
+            }
+          >
+            <ArrowDownWideNarrowIcon />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <SortOptions />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </Capsule>
     </div>
-  );
-}
-
-function LayoutButton({
-  children,
-  current,
-  label,
-  value,
-}: {
-  children: ReactNode;
-  current: Layout;
-  label: string;
-  value: Layout;
-}) {
-  return (
-    <Button
-      aria-label={label}
-      aria-pressed={current === value}
-      className="aria-pressed:bg-background dark:aria-pressed:bg-input h-7 w-9 rounded-md aria-pressed:shadow-sm"
-      onClick={() => setViewPrefs({ layout: value })}
-      size="icon-sm"
-      title={label}
-      variant="ghost"
-    >
-      {children}
-    </Button>
   );
 }
 
@@ -92,14 +86,12 @@ export function ViewOptions() {
           onValueChange={(value) => setViewPrefs({ layout: value as Layout })}
           value={layout}
         >
-          <DropdownMenuRadioItem value="grid">
-            <LayoutGridIcon />
-            Icons
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="list">
-            <ListIcon />
-            List
-          </DropdownMenuRadioItem>
+          {LAYOUTS.map(({ value, label, Icon }) => (
+            <DropdownMenuRadioItem key={value} value={value}>
+              <Icon />
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
