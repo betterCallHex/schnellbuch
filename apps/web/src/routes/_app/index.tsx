@@ -1,31 +1,43 @@
 import type { Id } from "@schnellbuch/backend/data-model";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { cn } from "cn";
+import { type ReactNode, useEffect } from "react";
 import * as z from "zod";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { type Column, ColumnView } from "@/components/column-view";
 import {
   FinderGrid,
   type GridItem,
   gridItemKey,
 } from "@/components/finder-grid";
 import { FolderGlyph } from "@/components/folder-glyph";
+import { GalleryView } from "@/components/gallery-view";
 import { Toolbar } from "@/components/toolbar";
-import { type FolderEntry, useLibrary } from "@/lib/library";
+import {
+  type BookmarkEntry,
+  type FolderEntry,
+  useLibrary,
+} from "@/lib/library";
 import { useSyncedId } from "@/lib/offline-queue-store";
 import { optionalText } from "@/lib/search-params";
-import { useSelectedItems } from "@/lib/selection";
+import { itemId, useSelectedItems } from "@/lib/selection";
 import { useGoUpShortcut, usePaste } from "@/lib/shortcuts";
-import { useViewPrefs } from "@/lib/view-prefs";
-import { bookmarksIn, sortBookmarks } from "@/lib/views";
+import { type Layout, useViewPrefs } from "@/lib/view-prefs";
+import { bookmarksIn, itemCountLabel, sortBookmarks } from "@/lib/views";
 
 export const Route = createFileRoute("/_app/")({
   // select: a bookmark or folder to show selected, from "Show in folder".
-  validateSearch: z.object({ folder: optionalText, select: optionalText }),
+  // tag: every bookmark with that tag, from the sidebar, instead of a folder.
+  validateSearch: z.object({
+    folder: optionalText,
+    select: optionalText,
+    tag: optionalText,
+  }),
   component: BrowsePage,
 });
 
 function BrowsePage() {
-  const { folder, select } = Route.useSearch();
+  const { folder, select, tag } = Route.useSearch();
   const { layout, sort } = useViewPrefs();
   const navigate = Route.useNavigate();
   const requestedId = folder as Id<"folders"> | undefined;
@@ -33,8 +45,14 @@ function BrowsePage() {
   const folderId = syncedFolder ?? requestedId;
   const { loaded, bookmarks, tree, flatFolders } = useLibrary();
   const current = flatFolders.find((entry) => entry._id === folderId);
-  const missing = loaded && folderId !== undefined && current === undefined;
+  const missing =
+    !tag && loaded && folderId !== undefined && current === undefined;
   const trail = folderTrail(flatFolders, current);
+  const bookmarkItems = (list: BookmarkEntry[]) =>
+    sortBookmarks(list, sort).map((bookmark) => ({
+      kind: "bookmark" as const,
+      bookmark,
+    }));
   const itemsIn = (parent: FolderEntry | undefined): GridItem[] => [
     ...(parent ? parent.children : tree).map((child) => ({
       kind: "folder" as const,
@@ -42,21 +60,14 @@ function BrowsePage() {
       itemCount:
         child.children.length + bookmarksIn(bookmarks, child._id).length,
     })),
-    ...sortBookmarks(bookmarksIn(bookmarks, parent?._id), sort).map(
-      (bookmark) => ({
-        kind: "bookmark" as const,
-        bookmark,
-      })
-    ),
+    ...bookmarkItems(bookmarksIn(bookmarks, parent?._id)),
   ];
-  const items = current || !folderId ? itemsIn(current) : [];
-  const revealed = select
-    ? items.find((item) =>
-        item.kind === "folder"
-          ? item.folder._id === select
-          : item.bookmark._id === select
-      )
+  const tagged = tag
+    ? bookmarkItems(bookmarks.filter((entry) => entry.tags?.includes(tag)))
     : undefined;
+  const items = tagged ?? (folderId && !current ? [] : itemsIn(current));
+  const title = tag ?? current?.name ?? "Bookmarks";
+  const revealed = items.find((item) => itemId(item) === select);
 
   useEffect(() => {
     if (syncedFolder) {
@@ -67,31 +78,106 @@ function BrowsePage() {
   usePaste(current?._id);
   useGoUpShortcut(current?.parentId, current !== undefined);
 
+  // Columns show even an empty folder, as an empty column.
+  let content: ReactNode = null;
+  if (missing) {
+    content = <MissingFolder />;
+  } else if (layout === "columns" ? loaded : items.length > 0) {
+    content = (
+      <FolderView
+        columns={tagged ? [{ items: tagged }] : folderColumns(trail, itemsIn)}
+        items={items}
+        itemsIn={itemsIn}
+        key={`${tag ?? folderId ?? "top-level"}:${layout}:${select ?? ""}`}
+        label={title}
+        layout={layout}
+        revealKey={revealed && gridItemKey(revealed)}
+      />
+    );
+  } else if (loaded) {
+    content = <EmptyView tag={tag} />;
+  }
+
   return (
     <>
-      <Toolbar title={current?.name ?? "Bookmarks"} view />
-      <main className="flex flex-1 flex-col">
-        {missing ? <MissingFolder /> : null}
-        {loaded && !missing && items.length === 0 ? <EmptyFolder /> : null}
-        {items.length > 0 ? (
-          <FinderGrid
-            items={items}
-            itemsIn={itemsIn}
-            key={`${folderId ?? "top-level"}:${layout}:${select ?? ""}`}
-            label={current?.name ?? "Bookmarks"}
-            layout={layout}
-            revealKey={revealed ? gridItemKey(revealed) : undefined}
-          />
-        ) : null}
+      <Toolbar title={title} view />
+      <main
+        className={cn(
+          "flex flex-1 flex-col",
+          (layout === "columns" || layout === "gallery") &&
+            "min-h-0 basis-0 overflow-hidden"
+        )}
+      >
+        {content}
       </main>
       <footer
-        className="bg-background/80 sticky bottom-0 z-20 border-t backdrop-blur-xl"
+        className="bg-background/75 sticky bottom-0 z-20 border-t backdrop-blur-xl"
         data-sticky="bottom"
       >
-        <Breadcrumbs trail={trail} />
+        <Breadcrumbs tag={tag} trail={trail} />
         <StatusBar count={items.length} />
       </footer>
     </>
+  );
+}
+
+function FolderView({
+  layout,
+  columns,
+  items,
+  itemsIn,
+  label,
+  revealKey,
+}: {
+  layout: Layout;
+  columns: Column[];
+  items: GridItem[];
+  itemsIn: (folder: FolderEntry) => GridItem[];
+  label: string;
+  revealKey?: string;
+}) {
+  if (layout === "columns") {
+    return (
+      <ColumnView columns={columns} itemsIn={itemsIn} revealKey={revealKey} />
+    );
+  }
+  if (layout === "gallery") {
+    return <GalleryView items={items} revealKey={revealKey} />;
+  }
+  return (
+    <FinderGrid
+      items={items}
+      itemsIn={itemsIn}
+      label={label}
+      layout={layout}
+      revealKey={revealKey}
+    />
+  );
+}
+
+// A column for the top level and for each folder down to the open one.
+function folderColumns(
+  trail: FolderEntry[],
+  itemsIn: (folder: FolderEntry | undefined) => GridItem[]
+): Column[] {
+  return [undefined, ...trail].map((parent, index) => {
+    const next = trail[index];
+    return {
+      folderId: parent?._id ?? null,
+      items: itemsIn(parent),
+      chosen: next && gridItemKey({ kind: "folder", folder: next }),
+    };
+  });
+}
+
+function EmptyView({ tag }: { tag?: string }) {
+  if (!tag) {
+    return <EmptyFolder />;
+  }
+  return (
+    <p className="text-muted-foreground px-6 py-24 text-center text-sm">
+      No bookmarks are tagged “{tag}”.
+    </p>
   );
 }
 
@@ -122,7 +208,7 @@ function StatusBar({ count }: { count: number }) {
 // outnumber the folder's own items.
 function statusText(count: number, selected: number) {
   if (selected === 0) {
-    return count === 1 ? "1 item" : `${count} items`;
+    return itemCountLabel(count);
   }
   return selected > count
     ? `${selected} selected`

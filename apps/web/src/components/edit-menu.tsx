@@ -8,6 +8,7 @@ import {
   Undo2Icon,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { CAPSULE_BUTTON } from "@/components/capsule";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -46,7 +47,13 @@ export function EditMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button aria-label="Edit" size="icon" title="Edit" variant="ghost" />
+          <Button
+            aria-label="Edit"
+            className={CAPSULE_BUTTON}
+            size="icon"
+            title="Edit"
+            variant="ghost"
+          />
         }
       >
         <Undo2Icon />

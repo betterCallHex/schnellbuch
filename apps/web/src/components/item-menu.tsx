@@ -16,10 +16,10 @@ import {
   useLibrary,
 } from "@/lib/library";
 import { useLibraryEdits } from "@/lib/library-edits";
-import { itemsLabel, type LibraryItem } from "@/lib/selection";
+import { itemId, itemsLabel, type LibraryItem } from "@/lib/selection";
 import { putOnClipboard, SHORTCUTS, shortcutLabel } from "@/lib/shortcuts";
 
-export function BookmarkMenu({
+function BookmarkMenu({
   bookmark,
   onOpen,
 }: {
@@ -56,7 +56,7 @@ export function BookmarkMenu({
   );
 }
 
-export function FolderMenu({
+function FolderMenu({
   folder,
   onOpen,
 }: {
@@ -107,8 +107,31 @@ export function FolderMenu({
   );
 }
 
+// An item's own menu, or the selection's while it's one of several selected.
+export function ItemMenu({
+  item,
+  selection,
+  onOpen,
+}: {
+  item: LibraryItem;
+  selection: LibraryItem[];
+  onOpen: () => void;
+}) {
+  if (
+    selection.length > 1 &&
+    selection.some((selected) => itemId(selected) === itemId(item))
+  ) {
+    return <SelectionMenu items={selection} />;
+  }
+  return item.kind === "folder" ? (
+    <FolderMenu folder={item.folder} onOpen={onOpen} />
+  ) : (
+    <BookmarkMenu bookmark={item.bookmark} onOpen={onOpen} />
+  );
+}
+
 // The menu of a tile that's one of several selected: it acts on them all.
-export function SelectionMenu({ items }: { items: LibraryItem[] }) {
+function SelectionMenu({ items }: { items: LibraryItem[] }) {
   const openDialog = useOpenDialog();
   const edits = useLibraryEdits();
   const label = itemsLabel(

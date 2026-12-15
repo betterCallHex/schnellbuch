@@ -23,6 +23,7 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 import { useOpenDialog } from "@/components/app-dialogs";
+import { CAPSULE_BUTTON, Capsule } from "@/components/capsule";
 import { EditMenu } from "@/components/edit-menu";
 import { ImportDialog } from "@/components/import-dialog";
 import { Button } from "@/components/ui/button";
@@ -54,33 +55,39 @@ export function Toolbar({
   const canGoBack = useCanGoBack();
   return (
     <header
-      className="bg-background/80 sticky top-0 z-20 flex h-13 items-center gap-1 border-b px-2 backdrop-blur-xl md:px-3"
+      className="bg-background/75 sticky top-0 z-20 flex h-13 items-center gap-2 px-2 backdrop-blur-xl md:px-3"
       data-sticky="top"
     >
-      <Button
-        aria-label="Back"
-        disabled={!canGoBack}
-        onClick={() => router.history.back()}
-        size="icon"
-        variant="ghost"
-      >
-        <ChevronLeftIcon className="size-5" />
-      </Button>
-      <Button
-        aria-label="Forward"
-        onClick={() => router.history.forward()}
-        size="icon"
-        variant="ghost"
-      >
-        <ChevronRightIcon className="size-5" />
-      </Button>
-      <h1 className="min-w-0 flex-1 truncate px-1.5 text-[0.9375rem] font-semibold">
+      <Capsule>
+        <Button
+          aria-label="Back"
+          className={CAPSULE_BUTTON}
+          disabled={!canGoBack}
+          onClick={() => router.history.back()}
+          size="icon"
+          variant="ghost"
+        >
+          <ChevronLeftIcon className="size-5" />
+        </Button>
+        <Button
+          aria-label="Forward"
+          className={CAPSULE_BUTTON}
+          onClick={() => router.history.forward()}
+          size="icon"
+          variant="ghost"
+        >
+          <ChevronRightIcon className="size-5" />
+        </Button>
+      </Capsule>
+      <h1 className="min-w-0 flex-1 truncate px-1 text-[0.9375rem] font-semibold">
         {title}
       </h1>
       {view ? <ViewMenu /> : null}
-      <EditMenu />
-      <NewMenu />
-      <MoreMenu view={view} />
+      <Capsule>
+        <EditMenu />
+        <NewMenu />
+        <MoreMenu view={view} />
+      </Capsule>
       <SearchField />
     </header>
   );
@@ -90,7 +97,7 @@ function SearchField() {
   return (
     <Button
       aria-label="Search"
-      className="text-muted-foreground bg-muted/60 hover:bg-muted ml-1 justify-start gap-1.5 rounded-lg px-2 font-normal sm:w-44"
+      className="glass text-muted-foreground hover:text-foreground h-9 justify-start gap-1.5 rounded-full px-3 font-normal hover:bg-(--glass) sm:w-44"
       onClick={openPalette}
       variant="ghost"
     >
@@ -115,7 +122,13 @@ function NewMenu() {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button aria-label="New" size="icon" title="New" variant="ghost" />
+          <Button
+            aria-label="New"
+            className={CAPSULE_BUTTON}
+            size="icon"
+            title="New"
+            variant="ghost"
+          />
         }
       >
         <PlusIcon />
@@ -177,7 +190,13 @@ function MoreMenu({ view }: { view: boolean }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button aria-label="More" size="icon" title="More" variant="ghost" />
+          <Button
+            aria-label="More"
+            className={CAPSULE_BUTTON}
+            size="icon"
+            title="More"
+            variant="ghost"
+          />
         }
       >
         <EllipsisIcon />

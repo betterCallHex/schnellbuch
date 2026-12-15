@@ -40,6 +40,39 @@ export function gridColumns(width: number, minWidth: number, gap: number) {
   return Math.max(1, Math.floor((width + gap) / (minWidth + gap)));
 }
 
+export interface Selection {
+  anchor?: string;
+  keys: string[];
+  lead?: string;
+}
+
+// What a click (or an arrow key) on key selects: ⌘ (Ctrl off the Mac) flips
+// it in or out, ⇧ extends from the anchor, anything else selects only it.
+export function clickSelection(
+  selection: Selection,
+  keys: string[],
+  key: string,
+  { toggle = false, extend = false }: { toggle?: boolean; extend?: boolean }
+): Selection {
+  if (toggle) {
+    return {
+      anchor: key,
+      lead: key,
+      keys: selection.keys.includes(key)
+        ? selection.keys.filter((candidate) => candidate !== key)
+        : [...selection.keys, key],
+    };
+  }
+  if (extend && selection.anchor) {
+    return {
+      anchor: selection.anchor,
+      lead: key,
+      keys: selectRange(keys, selection.anchor, key),
+    };
+  }
+  return { anchor: key, lead: key, keys: [key] };
+}
+
 // The keys from anchor to key, inclusive, in the order they're shown.
 export function selectRange(keys: string[], anchor: string, key: string) {
   const from = keys.indexOf(anchor);

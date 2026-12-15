@@ -1,5 +1,11 @@
 import { describe, expect, test as it } from "bun:test";
-import { bookmarksIn, displayHost, findSaved, sortBookmarks } from "./views";
+import {
+  bookmarksIn,
+  displayHost,
+  findSaved,
+  sortBookmarks,
+  tagsInUse,
+} from "./views";
 
 const bookmarks = [
   { title: "Bun", folderId: "dev" },
@@ -58,5 +64,22 @@ describe("sortBookmarks", () => {
 
   it("by date saved keeps the newest-first order they arrive in", () => {
     expect(sortBookmarks(unsorted, "saved")).toBe(unsorted);
+  });
+});
+
+describe("tagsInUse", () => {
+  it("counts each tag's bookmarks, sorted by name", () => {
+    expect(
+      tagsInUse([
+        { tags: ["reviewed", "Rust"] },
+        { tags: ["reviewed"] },
+        {},
+        { tags: ["later"] },
+      ])
+    ).toEqual([
+      { tag: "later", count: 1 },
+      { tag: "reviewed", count: 2 },
+      { tag: "Rust", count: 1 },
+    ]);
   });
 });
