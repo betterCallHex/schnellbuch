@@ -23,4 +23,28 @@ describe("parsePageMetadata", () => {
       faviconUrl: "https://example.com/favicon.ico",
     });
   });
+
+  it("keeps an inline SVG icon whole, including the tags inside it", () => {
+    const svg =
+      "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><circle r='13' fill='%23b8232f'/></svg>";
+
+    expect(
+      parsePageMetadata(
+        `<link rel="icon" href="${svg}"><title>Red dot</title>`,
+        "https://dot.example.com/"
+      )
+    ).toEqual({ title: "Red dot", faviconUrl: svg });
+  });
+
+  it("skips icons drawn for dark mode, broken ones and oversized inline ones", () => {
+    const html = `
+      <link rel="icon" href="/dark.svg" media="(prefers-color-scheme: dark)">
+      <link rel="icon" href="https://[broken">
+      <link rel="icon" href="data:image/png;base64,${"A".repeat(5000)}">
+      <link rel="icon" href="/light.svg" media="(prefers-color-scheme: light)">`;
+
+    expect(parsePageMetadata(html, "https://example.com/").faviconUrl).toBe(
+      "https://example.com/light.svg"
+    );
+  });
 });

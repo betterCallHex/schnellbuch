@@ -1,9 +1,8 @@
 import { ConvexError, type Infer, v } from "convex/values";
-import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { UserMutationCtx, UserQueryCtx } from "../functions";
 import type { BookmarkFileSource, FileNode } from "./netscape";
-import { fetchPool } from "./pool";
+import { queueTitlesAndIcons } from "./pool";
 import { MAX_TAG_LENGTH, MAX_TAGS, storedTags } from "./tags";
 import { normalizeUrl, placeholderTitle } from "./url";
 
@@ -144,11 +143,7 @@ export async function writeImportBatch(
     }
   }
   // Titles and icons arrive later, one background batch per write batch.
-  if (added.length > 0) {
-    await fetchPool.enqueueAction(ctx, internal.metadata.fetchBatch, {
-      bookmarkIds: added,
-    });
-  }
+  await queueTitlesAndIcons(ctx, added);
   await ctx.db.patch(importId, {
     imported: record.imported + counts.imported,
     duplicates: record.duplicates + counts.duplicates,

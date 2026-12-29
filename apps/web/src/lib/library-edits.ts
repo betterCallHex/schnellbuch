@@ -33,6 +33,7 @@ interface FolderStyle {
 }
 
 interface BookmarkFields {
+  faviconUrl?: string;
   folderId: FolderId | null;
   note: string;
   tags: string[];
@@ -256,6 +257,7 @@ function editSteps({
       note: fields.note,
       tags: fields.tags,
       folderId: liveFolder(fields.folderId),
+      faviconUrl: fields.faviconUrl,
     });
   const moveBookmarkTo =
     (bookmarkId: BookmarkId, folderId: FolderId | null) => () =>
@@ -305,6 +307,7 @@ function editSteps({
           note: bookmark.note ?? "",
           tags: bookmark.tags ?? [],
           folderId: bookmark.folderId ?? null,
+          faviconUrl: bookmark.faviconUrl,
         }),
       };
     },
@@ -330,6 +333,7 @@ function editSteps({
             note: bookmark.note,
             tags: bookmark.tags,
             folderId: liveOptional(bookmark.folderId),
+            faviconUrl: bookmark.faviconUrl,
             savedAt: bookmark.savedAt ?? bookmark._creationTime,
           }),
         bookmark._id

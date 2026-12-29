@@ -3,6 +3,8 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { UserMutationCtx, UserQueryCtx } from "../functions";
 import { getOwnedFolder } from "./folders";
+import { iconAddress } from "./icon";
+import { queueTitlesAndIcons } from "./pool";
 import { storedTags } from "./tags";
 import { normalizeUrl, placeholderTitle } from "./url";
 
@@ -12,6 +14,7 @@ export const addBookmarkArgs = {
   note: v.optional(v.string()),
   tags: v.optional(v.array(v.string())),
   folderId: v.optional(v.id("folders")),
+  faviconUrl: v.optional(v.string()),
   // Restoring a deleted bookmark keeps its original date.
   savedAt: v.optional(v.number()),
 };
@@ -24,6 +27,7 @@ export const updateBookmarkArgs = {
   note: v.optional(v.string()),
   tags: v.optional(v.array(v.string())),
   folderId: v.optional(v.union(v.id("folders"), v.null())),
+  faviconUrl: v.optional(v.string()),
 };
 
 export const deleteBookmarkArgs = { bookmarkId: v.id("bookmarks") };
@@ -69,6 +73,7 @@ export async function addBookmark(
     note,
     tags,
     folderId,
+    faviconUrl,
     savedAt,
   }: {
     url: string;
@@ -76,6 +81,7 @@ export async function addBookmark(
     note?: string;
     tags?: string[];
     folderId?: Id<"folders">;
+    faviconUrl?: string;
     savedAt?: number;
   },
   urlSource: UrlSource = "user"
@@ -85,6 +91,7 @@ export async function addBookmark(
     await getOwnedFolder(ctx, folderId);
   }
   const trimmedTitle = title === undefined ? "" : limitTitle(title.trim());
+  const icon = iconAddress(faviconUrl);
   const bookmarkId = await ctx.db.insert("bookmarks", {
     userId: ctx.userId,
     url: normalizedUrl,
@@ -92,10 +99,11 @@ export async function addBookmark(
     note: note === undefined ? undefined : cleanNote(note),
     tags: tags === undefined ? undefined : storedTags(tags),
     folderId,
+    faviconUrl: icon,
     savedAt: savedAt ?? Date.now(),
     ...(urlSource === "agent" ? { urlFromAgent: true } : {}),
   });
-  if (urlSource === "user") {
+  if (urlSource === "user" && !(trimmedTitle && icon)) {
     await ctx.scheduler.runAfter(0, internal.metadata.fetchBatch, {
       bookmarkIds: [bookmarkId],
     });
@@ -112,6 +120,7 @@ export async function updateBookmark(
     note,
     tags,
     folderId,
+    faviconUrl,
   }: {
     bookmarkId: Id<"bookmarks">;
     url?: string;
@@ -119,18 +128,24 @@ export async function updateBookmark(
     note?: string;
     tags?: string[];
     folderId?: Id<"folders"> | null;
+    faviconUrl?: string;
   },
   urlSource: UrlSource = "user"
 ) {
-  await getOwnedBookmark(ctx, bookmarkId);
+  const before = await getOwnedBookmark(ctx, bookmarkId);
   if (folderId) {
     await getOwnedFolder(ctx, folderId);
   }
+  const newUrl = url === undefined ? before.url : normalizeUrl(url);
+  const icon =
+    iconAddress(faviconUrl) ??
+    (newUrl === before.url ? before.faviconUrl : undefined);
   await ctx.db.patch(bookmarkId, {
+    faviconUrl: icon,
     ...(url === undefined
       ? {}
       : {
-          url: normalizeUrl(url),
+          url: newUrl,
           urlFromAgent: urlSource === "agent" ? true : undefined,
         }),
     ...(title === undefined ? {} : { title: cleanTitle(title) }),
@@ -138,6 +153,9 @@ export async function updateBookmark(
     ...(tags === undefined ? {} : { tags: storedTags(tags) }),
     ...(folderId === undefined ? {} : { folderId: folderId ?? undefined }),
   });
+  if (newUrl !== before.url && !icon) {
+    await queueTitlesAndIcons(ctx, [bookmarkId]);
+  }
 }
 
 export async function deleteBookmark(

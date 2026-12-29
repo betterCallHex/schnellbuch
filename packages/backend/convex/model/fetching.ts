@@ -4,6 +4,8 @@
 // service. Host names aren't resolved here: a public name that resolves to
 // a private address is left to the hosting platform's own egress rules.
 
+import { parse } from "tldts";
+
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const SEE_OTHER = 303;
@@ -33,6 +35,17 @@ export class BlockedAddressError extends Error {
     super(message);
     this.name = "BlockedAddressError";
   }
+}
+
+/**
+ * The home page of the domain someone registered to hold this link, safe to
+ * fetch even for a link an agent chose: paths, queries and subdomains can
+ * carry data, a registered domain can't. Undefined for shared hosting
+ * (`*.vercel.app`), where anyone picks the host name, and for raw addresses.
+ */
+export function registeredHomePage(url: string) {
+  const { domain, isIcann } = parse(url, { allowPrivateDomains: true });
+  return domain && isIcann ? `https://${domain}/` : undefined;
 }
 
 export function isPublicUrl(url: string) {

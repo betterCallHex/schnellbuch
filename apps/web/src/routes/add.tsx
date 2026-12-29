@@ -18,6 +18,7 @@ export const Route = createFileRoute("/add")({
   validateSearch: z.object({
     url: z.string().catch(""),
     title: optionalText,
+    icon: optionalText,
   }),
   beforeLoad: ({ context, location }) => {
     if (!(context.token || context.offlineUserId)) {
@@ -47,8 +48,8 @@ type SaveState =
 const FOLDER_GONE = "Folder not found.";
 
 function SaveFromBookmarklet() {
-  const { url, title } = Route.useSearch();
-  const { addBookmark } = useLibraryMutations();
+  const { url, title, icon } = Route.useSearch();
+  const { addBookmark, updateBookmark } = useLibraryMutations();
   const { loaded, bookmarks } = useLibrary();
   const [state, setState] = useState<SaveState>({ status: "saving" });
   const started = useRef(false);
@@ -67,13 +68,19 @@ function SaveFromBookmarklet() {
         bookmarkId: existing._id,
         folderId: existing.folderId,
       });
+      if (icon && icon !== existing.faviconUrl) {
+        succeeded(
+          updateBookmark({ bookmarkId: existing._id, faviconUrl: icon })
+        );
+      }
       return;
     }
+    const page = { url, title, faviconUrl: icon };
     const remembered = recallFolder() as Id<"folders"> | undefined;
     const save = async () => {
       try {
         return {
-          bookmarkId: await addBookmark({ url, title, folderId: remembered }),
+          bookmarkId: await addBookmark({ ...page, folderId: remembered }),
           folderId: remembered,
         };
       } catch (error) {
@@ -81,7 +88,7 @@ function SaveFromBookmarklet() {
         if (remembered && errorMessage(error) === FOLDER_GONE) {
           rememberFolder(undefined);
           return {
-            bookmarkId: await addBookmark({ url, title }),
+            bookmarkId: await addBookmark(page),
             folderId: undefined,
           };
         }
@@ -93,7 +100,7 @@ function SaveFromBookmarklet() {
       .catch((error: unknown) =>
         setState({ status: "failed", message: errorMessage(error) })
       );
-  }, [addBookmark, url, title, loaded, bookmarks]);
+  }, [addBookmark, updateBookmark, url, title, icon, loaded, bookmarks]);
 
   return (
     <main className="flex min-h-svh flex-col justify-center gap-4 p-6">
