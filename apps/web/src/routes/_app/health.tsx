@@ -208,7 +208,7 @@ function BookmarkRow({
   const navigate = useNavigate();
   return (
     <li className="flex items-center gap-3 p-3 text-sm">
-      <Favicon src={bookmark.faviconUrl} />
+      <Favicon bookmark={bookmark} />
       <span className="min-w-0 flex-1">
         <a
           className="block truncate font-medium hover:underline"

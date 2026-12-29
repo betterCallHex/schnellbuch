@@ -12,6 +12,7 @@ import { describeFolders, describeLibrary } from "./model/describe";
 import { findDuplicateGroups } from "./model/duplicates";
 import * as folders from "./model/folders";
 import { queueLinkChecks } from "./model/links";
+import { queueTitlesAndIcons } from "./model/pool";
 import { searchBookmarks as rankBookmarks } from "./model/search";
 import { cleanTags, splitTags, storedTags, tagsOf } from "./model/tags";
 import { normalizeUrl } from "./model/url";
@@ -188,6 +189,7 @@ export const addBookmark = agentMutation({
       },
       "agent"
     );
+    await queueTitlesAndIcons(ctx, [bookmarkId]);
     const added = await describeBookmark(ctx, bookmarkId);
     const changeId = await changes.recordChange(
       ctx,
@@ -234,6 +236,7 @@ export const updateBookmark = agentMutation({
           note: before.note,
           tags: before.tags,
           folderId: before.folderId,
+          faviconUrl: before.faviconUrl,
           urlFromAgent: before.urlFromAgent,
         },
       ]
@@ -367,6 +370,7 @@ export const addBookmarks = agentMutation({
         });
       }
     }
+    await queueTitlesAndIcons(ctx, addedIds);
     const described = describeFolders(await folders.listFolders(ctx));
     const changeId =
       addedIds.length > 0

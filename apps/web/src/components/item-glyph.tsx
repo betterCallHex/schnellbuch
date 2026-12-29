@@ -38,8 +38,8 @@ export function ItemGlyph({
   if (size === "row") {
     return (
       <Favicon
+        bookmark={item.bookmark}
         className="size-4 shrink-0 rounded-sm"
-        src={item.bookmark.faviconUrl}
       />
     );
   }
@@ -48,7 +48,7 @@ export function ItemGlyph({
     <span
       className={`bg-card flex shrink-0 items-center justify-center border shadow-sm ${box}`}
     >
-      <Favicon className={icon} src={item.bookmark.faviconUrl} />
+      <Favicon bookmark={item.bookmark} className={icon} />
     </span>
   );
 }

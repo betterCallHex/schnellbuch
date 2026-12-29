@@ -1,6 +1,8 @@
 // Builds the link the extension opens: SchnellBuch's own /add save popup,
 // which handles sign-in, saving and picking a folder.
 
+import { iconAddress } from "@schnellbuch/backend/icon";
+
 const TRAILING_SLASHES = /\/+$/u;
 const WEB_PROTOCOLS = new Set(["http:", "https:"]);
 const HAS_SCHEME = /^[a-z][a-z\d+.-]*:\/\//iu;
@@ -20,13 +22,17 @@ export function normalizeServerUrl(input: string) {
 
 export function addPageUrl(
   serverUrl: string,
-  page: { url: string; title?: string }
+  page: { url: string; title?: string; icon?: string }
 ) {
   const target = new URL(`${serverUrl.replace(TRAILING_SLASHES, "")}/add`);
   target.searchParams.set("url", page.url);
   const title = page.title?.trim();
   if (title) {
     target.searchParams.set("title", title);
+  }
+  const icon = iconAddress(page.icon);
+  if (icon) {
+    target.searchParams.set("icon", icon);
   }
   return target.href;
 }

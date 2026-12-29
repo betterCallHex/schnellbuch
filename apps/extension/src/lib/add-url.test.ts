@@ -19,6 +19,20 @@ describe("addPageUrl", () => {
     ).toBe("http://localhost:3000/add?url=https%3A%2F%2Fx.dev");
   });
 
+  it("sends the icon the browser shows, unless it's too long or not an image", () => {
+    const addPage = (icon: string) =>
+      addPageUrl("https://sb.dev", { url: "https://x.dev", icon });
+    const withoutIcon = "https://sb.dev/add?url=https%3A%2F%2Fx.dev";
+
+    expect(addPage("https://x.dev/icon.png")).toBe(
+      `${withoutIcon}&icon=https%3A%2F%2Fx.dev%2Ficon.png`
+    );
+    expect(addPage(`data:image/png;base64,${"A".repeat(5000)}`)).toBe(
+      withoutIcon
+    );
+    expect(addPage("chrome://favicon/")).toBe(withoutIcon);
+  });
+
   it("works with SchnellBuch hosted under a path", () => {
     expect(addPageUrl("https://example.com/sb", { url: "https://x.dev" })).toBe(
       "https://example.com/sb/add?url=https%3A%2F%2Fx.dev"

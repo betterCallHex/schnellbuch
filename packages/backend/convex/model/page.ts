@@ -1,8 +1,10 @@
 import { decodeEntities, readAttributes } from "./html";
+import { iconAddress } from "./icon";
 
 const TITLE = /<title[^>]*>(?<title>[^<]*)<\/title>/iu;
-const TAG = /<(?<name>meta|link)\b[^>]*>/giu;
+const TAG = /<(?<name>meta|link)\b(?:[^>"']|"[^"]*"|'[^']*')*>/giu;
 const WHITESPACE_RUN = /\s+/gu;
+const DARK_MODE_ONLY = /prefers-color-scheme:\s*dark/iu;
 
 export interface PageMetadata {
   faviconUrl: string;
@@ -17,19 +19,18 @@ export function parsePageMetadata(html: string, pageUrl: string): PageMetadata {
   const openGraphTitle = tags.find(
     (tag) => tag.name === "meta" && tag.attributes.property === "og:title"
   )?.attributes.content;
-  const iconHref = tags.find(
-    (tag) =>
-      tag.name === "link" &&
-      isIconRel(tag.attributes.rel) &&
-      tag.attributes.href
-  )?.attributes.href;
+  const [declaredIcon] = tags.flatMap(({ name, attributes }) =>
+    name === "link" &&
+    isIconRel(attributes.rel) &&
+    !DARK_MODE_ONLY.test(attributes.media ?? "")
+      ? (iconAddress(attributes.href, pageUrl) ?? [])
+      : []
+  );
   const rawTitle = html.match(TITLE)?.groups?.title ?? openGraphTitle ?? "";
   const title = decodeEntities(rawTitle.replace(WHITESPACE_RUN, " ")).trim();
   return {
     title: title || undefined,
-    faviconUrl: iconHref
-      ? new URL(iconHref, pageUrl).href
-      : defaultFaviconUrl(pageUrl),
+    faviconUrl: declaredIcon ?? defaultFaviconUrl(pageUrl),
   };
 }
 

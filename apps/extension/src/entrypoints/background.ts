@@ -33,7 +33,7 @@ export default defineBackground(() => {
     });
   });
 
-  toolbarButton().onClicked.addListener((tab) => save(tab.url, tab.title));
+  toolbarButton().onClicked.addListener(saveTab);
 
   browser.commands.onCommand.addListener(async (command, tab) => {
     if (command !== SAVE_PAGE_COMMAND) {
@@ -42,7 +42,7 @@ export default defineBackground(() => {
     const target =
       tab ??
       (await browser.tabs.query({ active: true, currentWindow: true }))[0];
-    await save(target?.url, target?.title);
+    await saveTab(target);
   });
 
   browser.contextMenus.onClicked.addListener((info) => {
@@ -50,7 +50,7 @@ export default defineBackground(() => {
       // Firefox passes the link's text; Chrome doesn't, so the page's own
       // title is fetched after saving.
       const { linkText } = info as { linkText?: string };
-      save(info.linkUrl, linkText);
+      save({ url: info.linkUrl, title: linkText });
     }
   });
 
@@ -70,14 +70,26 @@ export default defineBackground(() => {
   browser.permissions.onRemoved.addListener(setUpBridge);
 });
 
-async function save(url: string | undefined, title: string | undefined) {
+function saveTab(tab: Browser.tabs.Tab | undefined) {
+  return save({ url: tab?.url, title: tab?.title, icon: tab?.favIconUrl });
+}
+
+async function save({
+  url,
+  title,
+  icon,
+}: {
+  url?: string;
+  title?: string;
+  icon?: string;
+}) {
   if (!isSavable(url)) {
     await flashBadge("×", "Only web pages can be saved to SchnellBuch");
     return;
   }
   await browser.windows.create({
     ...POPUP,
-    url: addPageUrl(await serverUrl.getValue(), { url, title }),
+    url: addPageUrl(await serverUrl.getValue(), { url, title, icon }),
   });
 }
 

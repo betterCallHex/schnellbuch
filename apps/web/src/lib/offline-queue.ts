@@ -156,14 +156,19 @@ export function patchBookmark(
   bookmark: Bookmark,
   change: EditArgs<"updateBookmark">
 ): Bookmark {
+  const url =
+    change.url === undefined ? bookmark.url : normalizeUrl(change.url);
   return {
     ...bookmark,
+    url,
+    faviconUrl:
+      change.faviconUrl ??
+      (url === bookmark.url ? bookmark.faviconUrl : undefined),
     ...(change.title === undefined ? {} : { title: change.title.trim() }),
     ...(change.note === undefined
       ? {}
       : { note: change.note.trim() || undefined }),
     ...(change.tags === undefined ? {} : { tags: storedTags(change.tags) }),
-    ...(change.url === undefined ? {} : { url: normalizeUrl(change.url) }),
     ...(change.folderId === undefined
       ? {}
       : { folderId: change.folderId ?? undefined }),
@@ -368,6 +373,7 @@ function addedBookmark(edit: EditOf<"addBookmark">, userId: string): Bookmark {
     note: edit.args.note?.trim() || undefined,
     tags: storedTags(edit.args.tags ?? []),
     folderId: edit.args.folderId,
+    faviconUrl: edit.args.faviconUrl,
     savedAt: edit.args.savedAt ?? edit.at,
   };
 }

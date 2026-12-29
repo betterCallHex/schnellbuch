@@ -97,14 +97,7 @@ class Undo {
         });
         return;
       case "editBookmark":
-        await this.patchBookmark(step.bookmarkId, {
-          url: step.url,
-          title: step.title,
-          note: step.note,
-          tags: step.tags,
-          folderId: this.folderOrTop(step.folderId),
-          urlFromAgent: step.urlFromAgent,
-        });
+        await this.revertEdit(step);
         return;
       case "setTags":
         await this.patchBookmark(step.bookmarkId, { tags: step.tags });
@@ -123,7 +116,7 @@ class Undo {
         });
         return;
       case "removeBookmark":
-        if (await this.ownsBookmark(step.bookmarkId)) {
+        if (await this.ownBookmark(step.bookmarkId)) {
           await this.ctx.db.delete(step.bookmarkId);
         }
         return;
@@ -151,18 +144,32 @@ class Undo {
     return folderId && this.parents.has(folderId) ? folderId : undefined;
   }
 
-  private async ownsBookmark(bookmarkId: Id<"bookmarks">) {
+  private async ownBookmark(bookmarkId: Id<"bookmarks">) {
     const bookmark = await this.ctx.db.get(bookmarkId);
-    return bookmark?.userId === this.ctx.userId;
+    return bookmark?.userId === this.ctx.userId ? bookmark : undefined;
   }
 
   private async patchBookmark(
     bookmarkId: Id<"bookmarks">,
     fields: Partial<Doc<"bookmarks">>
   ) {
-    if (await this.ownsBookmark(bookmarkId)) {
+    if (await this.ownBookmark(bookmarkId)) {
       await this.ctx.db.patch(bookmarkId, fields);
     }
+  }
+
+  private async revertEdit(step: Extract<UndoStep, { kind: "editBookmark" }>) {
+    const current = await this.ownBookmark(step.bookmarkId);
+    await this.patchBookmark(step.bookmarkId, {
+      url: step.url,
+      title: step.title,
+      note: step.note,
+      tags: step.tags,
+      folderId: this.folderOrTop(step.folderId),
+      faviconUrl:
+        current?.url === step.url ? current.faviconUrl : step.faviconUrl,
+      urlFromAgent: step.urlFromAgent,
+    });
   }
 
   // Moves a folder under parentId, or to the top level when that parent is

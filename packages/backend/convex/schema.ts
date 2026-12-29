@@ -40,6 +40,7 @@ export const undoStep = v.union(
     note: v.optional(v.string()),
     tags: v.optional(v.array(v.string())),
     folderId: v.optional(v.id("folders")),
+    faviconUrl: v.optional(v.string()),
     urlFromAgent: v.optional(v.literal(true)),
   }),
   v.object({

@@ -1,13 +1,17 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalAction,
   internalMutation,
   internalQuery,
 } from "./_generated/server";
 import { MAX_TITLE_LENGTH } from "./model/bookmarks";
-import { fetchPublic, readTextUpTo } from "./model/fetching";
+import {
+  fetchPublic,
+  readTextUpTo,
+  registeredHomePage,
+} from "./model/fetching";
 import {
   defaultFaviconUrl,
   type PageMetadata,
@@ -23,6 +27,7 @@ const CONCURRENT_FETCHES = 8;
 interface Target {
   bookmarkId: Id<"bookmarks">;
   needsTitle: boolean;
+  pageUrl: string;
   url: string;
 }
 
@@ -38,12 +43,12 @@ export const fetchBatch = internalAction({
     });
     const pages = await readPages(pagesToFetch(targets));
     await ctx.runMutation(internal.metadata.applyMetadata, {
-      results: targets.map(({ bookmarkId, url, needsTitle }) => {
-        const page = pages.get(needsTitle ? url : siteOf(url));
+      results: targets.map(({ bookmarkId, url, pageUrl, needsTitle }) => {
+        const page = pages.get(needsTitle ? pageUrl : siteOf(pageUrl));
         return {
           bookmarkId,
           url,
-          faviconUrl: page?.faviconUrl ?? defaultFaviconUrl(url),
+          faviconUrl: page?.faviconUrl ?? defaultFaviconUrl(pageUrl),
           title: needsTitle
             ? page?.title?.slice(0, MAX_TITLE_LENGTH)
             : undefined,
@@ -58,18 +63,24 @@ export const targets = internalQuery({
   handler: async (ctx, { bookmarkIds }): Promise<Target[]> => {
     const found = await Promise.all(bookmarkIds.map((id) => ctx.db.get(id)));
     return found.flatMap((bookmark) =>
-      bookmark && !bookmark.urlFromAgent
-        ? [
-            {
-              bookmarkId: bookmark._id,
-              url: bookmark.url,
-              needsTitle: bookmark.title === placeholderTitle(bookmark.url),
-            },
-          ]
-        : []
+      bookmark ? (targetFor(bookmark) ?? []) : []
     );
   },
 });
+
+function targetFor({
+  _id: bookmarkId,
+  url,
+  title,
+  urlFromAgent,
+}: Doc<"bookmarks">): Target | undefined {
+  if (!urlFromAgent) {
+    const needsTitle = title === placeholderTitle(url);
+    return { bookmarkId, url, pageUrl: url, needsTitle };
+  }
+  const pageUrl = registeredHomePage(url);
+  return pageUrl ? { bookmarkId, url, pageUrl, needsTitle: false } : undefined;
+}
 
 export const applyMetadata = internalMutation({
   args: {
@@ -104,10 +115,10 @@ export const applyMetadata = internalMutation({
 // needs a title, otherwise one page per site for the icon.
 function pagesToFetch(wanted: Target[]) {
   const pages = new Map<string, string>();
-  for (const { url, needsTitle } of wanted) {
-    const key = needsTitle ? url : siteOf(url);
+  for (const { pageUrl, needsTitle } of wanted) {
+    const key = needsTitle ? pageUrl : siteOf(pageUrl);
     if (!pages.has(key)) {
-      pages.set(key, url);
+      pages.set(key, pageUrl);
     }
   }
   return pages;
@@ -132,6 +143,18 @@ async function readPages(pages: Map<string, string>) {
 }
 
 async function readPage(url: string): Promise<PageMetadata> {
+  const { finalUrl, ...page } = await followPage(url);
+  const ownIcon = defaultFaviconUrl(url);
+  const movedToAnotherSite =
+    placeholderTitle(finalUrl) !== placeholderTitle(url);
+  return movedToAnotherSite && (await isImage(ownIcon))
+    ? { ...page, faviconUrl: ownIcon }
+    : page;
+}
+
+async function followPage(
+  url: string
+): Promise<PageMetadata & { finalUrl: string }> {
   try {
     const { response, url: finalUrl } = await fetchPublic(url, {
       timeoutMs: FETCH_TIMEOUT_MS,
@@ -140,11 +163,25 @@ async function readPage(url: string): Promise<PageMetadata> {
     const isHtml = response.headers.get("content-type")?.includes("text/html");
     if (!(response.ok && isHtml)) {
       await response.body?.cancel();
-      return { faviconUrl: defaultFaviconUrl(finalUrl) };
+      return { finalUrl, faviconUrl: defaultFaviconUrl(finalUrl) };
     }
     const html = await readTextUpTo(response, MAX_HTML_BYTES);
-    return parsePageMetadata(html, finalUrl);
+    return { finalUrl, ...parsePageMetadata(html, finalUrl) };
   } catch {
-    return { faviconUrl: defaultFaviconUrl(url) };
+    return { finalUrl: url, faviconUrl: defaultFaviconUrl(url) };
+  }
+}
+
+async function isImage(url: string) {
+  try {
+    const { response } = await fetchPublic(url, {
+      timeoutMs: FETCH_TIMEOUT_MS,
+      headers: { accept: "image/*", "user-agent": "SchnellBuch/1.0" },
+    });
+    await response.body?.cancel();
+    const type = response.headers.get("content-type");
+    return response.ok && type?.startsWith("image/") === true;
+  } catch {
+    return false;
   }
 }

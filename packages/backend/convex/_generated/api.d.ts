@@ -35,6 +35,7 @@ import type * as model_env from "../model/env.js";
 import type * as model_fetching from "../model/fetching.js";
 import type * as model_folders from "../model/folders.js";
 import type * as model_html from "../model/html.js";
+import type * as model_icon from "../model/icon.js";
 import type * as model_import from "../model/import.js";
 import type * as model_limits from "../model/limits.js";
 import type * as model_links from "../model/links.js";
@@ -81,6 +82,7 @@ declare const fullApi: ApiFromModules<{
   "model/fetching": typeof model_fetching;
   "model/folders": typeof model_folders;
   "model/html": typeof model_html;
+  "model/icon": typeof model_icon;
   "model/import": typeof model_import;
   "model/limits": typeof model_limits;
   "model/links": typeof model_links;
